@@ -11,6 +11,8 @@ from blessed import Terminal
 DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]
 STATUS_ROWS = 2
 MIN_CELLS = 5
+LEVEL1_SIZE = (8, 5)    # maze size in cells (width, height) at level 1
+LEVEL_GROWTH = (4, 2)   # cells added per level, until the maze fills the terminal
 
 
 # ---------------------------------------------------------------- generation
@@ -102,24 +104,41 @@ def passage_tile(a, b):
 
 
 class Game:
-    def __init__(self, term, rng):
+    def __init__(self, term, rng, level=1):
         self.term = term
         self.rng = rng
+        self.level = level
         self.show_trail = True
         self.show_optimal = False
         self.new_maze()
 
-    def new_maze(self):
+    def maze_size(self):
+        """Maze size in cells for the current level, capped by the terminal size."""
         t = self.term
-        self.cw = (t.width // 2 - 1) // 2
-        self.ch = (t.height - STATUS_ROWS - 1) // 2
-        if self.cw < MIN_CELLS or self.ch < MIN_CELLS:
+        max_cw = (t.width // 2 - 1) // 2
+        max_ch = (t.height - STATUS_ROWS - 1) // 2
+        if max_cw < MIN_CELLS or max_ch < MIN_CELLS:
             raise SystemExit("Terminal too small for a maze — please enlarge it.")
+        grow = self.level - 1
+        return (min(max_cw, LEVEL1_SIZE[0] + LEVEL_GROWTH[0] * grow),
+                min(max_ch, LEVEL1_SIZE[1] + LEVEL_GROWTH[1] * grow))
+
+    def new_maze(self):
+        """Generate a fresh maze for the current level."""
+        self.cw, self.ch = self.maze_size()
         self.tiles = generate_wilson(self.cw, self.ch, self.rng)
         self.start = (0, 0)
         self.goal = (self.cw - 1, self.ch - 1)
         self.reset_player()
         self.optimal = shortest_path_len(self.tiles, self.start, self.goal)
+
+    def next_level(self):
+        """Go up one level with a new, larger maze (only after a win)."""
+        if not self.won:
+            return
+        self.level += 1
+        self.new_maze()
+        self.draw_all()
 
     def reset_player(self):
         self.player = self.start
@@ -186,12 +205,14 @@ class Game:
         t = self.term
         y = len(self.tiles)
         if self.won:
-            info = t.bold_bright_green(
-                f"Solved in {self.steps} steps (optimal {self.optimal})!")
+            info = t.bold_bright_green(f"Level {self.level} solved in {self.steps} "
+                                       f"steps (optimal {self.optimal})!")
         else:
-            info = f"Moves: {t.bold(str(self.moves))}   Steps: {self.steps}   " \
-                   f"Optimal: {self.optimal}   [arrows/WASD/hjkl] move"
-        keys = "[z] undo  [b] trail  [o] optimal  [r] restart  [n] new  [q] quit"
+            info = f"Level: {self.level}   Moves: {t.bold(str(self.moves))}   " \
+                   f"Steps: {self.steps}   Optimal: {self.optimal}   " \
+                   f"[arrows/WASD/hjkl] move"
+        new = "[n] next level" if self.won else "[n] new"
+        keys = f"[z] undo  [b] trail  [o] optimal  [r] restart  {new}  [q] quit"
         print(t.move_xy(0, y) + t.clear_eol + info +
               t.move_xy(0, y + 1) + t.clear_eol + keys, end="", flush=True)
 
@@ -262,8 +283,11 @@ class Game:
             if name == "q":
                 return
             if name == "n":
-                self.new_maze()
-                self.draw_all()
+                if self.won:
+                    self.next_level()
+                else:
+                    self.new_maze()  # same level, different maze
+                    self.draw_all()
             elif name == "r":
                 self.restart()
             elif name == "z":
@@ -279,12 +303,16 @@ class Game:
 def main():
     parser = argparse.ArgumentParser(description="Terminal maze game")
     parser.add_argument("--seed", type=int, help="random seed for reproducible mazes")
+    parser.add_argument("--level", type=int, default=1,
+                        help="starting level (default 1); higher levels are bigger mazes")
     args = parser.parse_args()
+    if args.level < 1:
+        parser.error("--level must be 1 or more")
 
     term = Terminal()
     rng = random.Random(args.seed)
     with term.fullscreen(), term.cbreak(), term.hidden_cursor():
-        Game(term, rng).run()
+        Game(term, rng, args.level).run()
 
 
 if __name__ == "__main__":

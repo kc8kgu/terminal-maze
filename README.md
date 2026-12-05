@@ -1,12 +1,12 @@
 # Terminal Maze
 
-A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, so there's exactly one route from start to exit. The maze fills the terminal, and you walk it one step at a time, aiming to finish in as few steps as possible.
+A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, so there's exactly one route from start to exit. You walk it one step at a time, aiming to finish in as few steps as possible. Each level you clear brings a bigger maze, until the maze fills the terminal.
 
 ## Requirements
 
 - Python 3
 - A terminal that shows colour and Unicode block characters (Windows Terminal or any modern Linux terminal)
-- A terminal window at least 22×13 characters, and 64 columns or wider so the status lines don't wrap
+- A terminal window at least 22×13 characters, and 80 columns or wider so the status lines don't wrap
 
 ## Setup
 
@@ -34,7 +34,7 @@ python -m venv .venv
 .venv/bin/python maze.py                # Linux
 ```
 
-To replay the same maze, pass a seed: `maze.py --seed 42`.
+To start at a higher level, pass `--level`: `maze.py --level 5`. To replay the same mazes, pass a seed: `maze.py --seed 42`. The two can be combined.
 
 ## How to play
 
@@ -47,20 +47,24 @@ You start in the top-left corner; the exit is the green block in the bottom-righ
 | `b` | Show or hide your trail (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
 | `r` | Restart the same maze |
-| `n` | New maze (it also fits the maze to a resized window) |
+| `n` | New maze at the same level; after a win, the next level. A resized window takes effect on the next maze |
 | `q` | Quit |
 
 Walking into a wall does nothing. Stepping back along your own path undoes that move.
 
+### Levels
+
+Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. After you reach the exit, press `n` for the next level. Before that, `n` gives you a fresh maze at the same level, so you can't skip levels.
+
 ### Scoring
 
-The status line shows three numbers:
+The status line shows your level and three numbers for the current maze:
 
 - **Moves:** how far along your current path you are. Backtracking lowers it.
 - **Steps:** every step you've taken, including backtracking and undos. This is your score.
 - **Optimal:** the fewest steps needed to reach the exit.
 
-When you finish, you'll see something like `Solved in 84 steps (optimal 72)!`. If your steps match optimal, you solved it perfectly.
+When you finish, you'll see something like `Level 3 solved in 84 steps (optimal 72)!`. If your steps match optimal, you solved it perfectly.
 
 ### What's on screen
 

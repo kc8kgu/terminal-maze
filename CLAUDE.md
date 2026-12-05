@@ -13,8 +13,9 @@ Windows (PowerShell):
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python maze.py            # random maze sized to the terminal
+.venv\Scripts\python maze.py            # start at level 1
 .venv\Scripts\python maze.py --seed 42  # reproducible maze
+.venv\Scripts\python maze.py --level 5  # start at level 5
 ```
 
 Linux (bash). Use a venv: system Python on distros such as Arch is externally managed and blocks `pip install`.
@@ -22,8 +23,9 @@ Linux (bash). Use a venv: system Python on distros such as Arch is externally ma
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python maze.py            # random maze sized to the terminal
+.venv/bin/python maze.py            # start at level 1
 .venv/bin/python maze.py --seed 42  # reproducible maze
+.venv/bin/python maze.py --level 5  # start at level 5
 ```
 
 There is no test suite, linter or build step. The game needs a real interactive terminal, so launch it in a terminal tab, not in a shell whose output is captured.
@@ -42,15 +44,18 @@ There is no test suite, linter or build step. The game needs a real interactive 
 Adding loops ("braiding") would break these assumptions.
 
 **State has two lifetimes.**
-- *Settings* such as `show_trail` and `show_optimal` are set once in `__init__` and kept across new mazes and restarts.
+- *Settings* such as `show_trail` and `show_optimal` are set once in `__init__` and kept across new mazes and restarts. `level` also lives here: `next_level()` raises it only after a win.
 - *Per-run state* (player, steps, won, `visited`, `path`/`path_tiles`, `optimal_tiles`) is all set in `reset_player()`, which both `new_maze()` and `restart()` call. Any new per-run state goes there.
+
+**Levels.** `maze_size()` turns `level` into the maze size: `LEVEL1_SIZE` plus `LEVEL_GROWTH` per level, capped at what fits in the terminal. The maze is drawn from the top-left corner, with the status rows directly below it. The level is chosen with `--level N`. After a win, `n` calls `next_level()`; before a win, it calls `new_maze()` at the same level.
 
 **Rendering is incremental.** `tile_str(tx, ty)` decides how each tile looks, using the first match in this order: player (white `██`), exit (green `██`), wall (grey `██`), optimal route (yellow `▒▒`), current path (cyan `▒▒`, when the trail is on), visited (blue `░░`, when the trail is on), floor. Code that changes state collects the changed tile coordinates and calls `draw_tile` on each; `draw_all()` repaints the whole screen and is only used for new maze, restart and the trail toggle. `update_optimal()` follows the same pattern: it returns the tiles whose look changed.
 
-**Status area.** `STATUS_ROWS = 2` rows sit below the maze, and `draw_status` writes both. Row 1 has the counts plus the movement-key help; row 2 has the command keys. Keep each row at most 80 columns.
+**Status area.** `STATUS_ROWS = 2` rows sit below the maze, and `draw_status` writes both. Row 1 has the level and counts plus the movement-key help; row 2 has the command keys (`[n] new` becomes `[n] next level` after a win). Keep each row at most 80 columns.
 
-**Keys.** Movement is in `KEYMAP`: arrows, WASD and hjkl. Those letters are taken, so `h` means left. Commands are handled in `Game.run`: `z` undo, `b` trail, `o` optimal route, `r` restart, `n` new maze, `q` quit. Movement keys are ignored after a win, but `z` still works.
+**Keys.** Movement is in `KEYMAP`: arrows, WASD and hjkl. Those letters are taken, so `h` means left. Commands are handled in `Game.run`: `z` undo, `b` trail, `o` optimal route, `r` restart, `n` new maze (next level after a win), `q` quit. Movement keys are ignored after a win, but `z` still works.
 
 ## Deferred ideas
 
-- **Difficulty scaling.** The user wants to pick a starting level, with difficulty rising after each win. What changes per level (maze size, route length, fog of war, limits on helpers) is still undecided.
+- **More difficulty knobs.** Right now levels only change maze size, so difficulty stops rising once the maze fills the terminal. Ideas considered but not chosen yet: fog of war, fewer helpers (limit or turn off `o`/`b`), a step limit (par), and placing the start and exit far apart. Score is per level only; nothing carries across levels.
+- **Loops (braiding).** Optional; it would break the one-route assumptions above.
