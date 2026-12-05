@@ -54,23 +54,32 @@ def generate_wilson(cw, ch, rng):
     return tiles
 
 
-def shortest_path_len(tiles, start, goal):
-    """BFS between two cells; returns number of cell moves, or -1 if unreachable."""
+def shortest_path(tiles, start, goal):
+    """BFS between two cells; returns the list of cells from start to goal, or None."""
     ch = (len(tiles) - 1) // 2
     cw = (len(tiles[0]) - 1) // 2
-    dist = {start: 0}
+    prev = {start: None}
     q = deque([start])
     while q:
         x, y = q.popleft()
         if (x, y) == goal:
-            return dist[(x, y)]
+            cells = [goal]
+            while prev[cells[-1]] is not None:
+                cells.append(prev[cells[-1]])
+            return cells[::-1]
         for dx, dy in DIRS:
             nx, ny = x + dx, y + dy
-            if (0 <= nx < cw and 0 <= ny < ch and (nx, ny) not in dist
+            if (0 <= nx < cw and 0 <= ny < ch and (nx, ny) not in prev
                     and tiles[2 * y + 1 + dy][2 * x + 1 + dx]):
-                dist[(nx, ny)] = dist[(x, y)] + 1
+                prev[(nx, ny)] = (x, y)
                 q.append((nx, ny))
-    return -1
+    return None
+
+
+def shortest_path_len(tiles, start, goal):
+    """Number of cell moves on the shortest path, or -1 if unreachable."""
+    cells = shortest_path(tiles, start, goal)
+    return len(cells) - 1 if cells else -1
 
 
 # ---------------------------------------------------------------- game
@@ -82,10 +91,22 @@ KEYMAP = {
 }
 
 
+def cell_tile(cell):
+    """Tile coordinates (tx, ty) of a cell."""
+    return 2 * cell[0] + 1, 2 * cell[1] + 1
+
+
+def passage_tile(a, b):
+    """Tile coordinates of the passage between two adjacent cells."""
+    return a[0] + b[0] + 1, a[1] + b[1] + 1
+
+
 class Game:
     def __init__(self, term, rng):
         self.term = term
         self.rng = rng
+        self.show_trail = True
+        self.show_optimal = False
         self.new_maze()
 
     def new_maze(self):
@@ -95,11 +116,39 @@ class Game:
         if self.cw < MIN_CELLS or self.ch < MIN_CELLS:
             raise SystemExit("Terminal too small for a maze — please enlarge it.")
         self.tiles = generate_wilson(self.cw, self.ch, self.rng)
-        self.player = (0, 0)
+        self.start = (0, 0)
         self.goal = (self.cw - 1, self.ch - 1)
-        self.moves = 0
+        self.reset_player()
+        self.optimal = shortest_path_len(self.tiles, self.start, self.goal)
+
+    def reset_player(self):
+        self.player = self.start
+        self.steps = 0  # every step taken, including backtracking
         self.won = False
-        self.optimal = shortest_path_len(self.tiles, self.player, self.goal)
+        # Breadcrumbs: every tile (cells and passages) the player has walked over.
+        self.visited = {cell_tile(self.start)}
+        # Current path: cells from start to player, with backtracking erased.
+        self.path = [self.start]
+        self.path_tiles = {cell_tile(self.start)}
+        # Optimal route from the player to the exit, shown when show_optimal is on.
+        self.optimal_tiles = set()
+        self.update_optimal()
+
+    def update_optimal(self):
+        """Recompute the player-to-exit route; return the tiles whose look changed."""
+        new = set()
+        if self.show_optimal:
+            cells = shortest_path(self.tiles, self.player, self.goal) or []
+            new = {cell_tile(c) for c in cells}
+            new |= {passage_tile(a, b) for a, b in zip(cells, cells[1:])}
+        changed = self.optimal_tiles ^ new
+        self.optimal_tiles = new
+        return changed
+
+    @property
+    def moves(self):
+        """Moves along the current path; stepping back along it undoes a move."""
+        return len(self.path) - 1
 
     # -- rendering
 
@@ -107,11 +156,18 @@ class Game:
         t = self.term
         cell = ((tx - 1) // 2, (ty - 1) // 2) if tx % 2 and ty % 2 else None
         if cell == self.player:
-            return t.bright_yellow("██")
+            return t.bright_white("██")
         if cell == self.goal:
             return t.bright_green("██")
         if not self.tiles[ty][tx]:
             return t.bright_black("██")
+        if (tx, ty) in self.optimal_tiles:
+            return t.bright_yellow("▒▒")
+        if self.show_trail:
+            if (tx, ty) in self.path_tiles:
+                return t.bright_cyan("▒▒")
+            if (tx, ty) in self.visited:
+                return t.bright_blue("░░")
         return "  "
 
     def draw_tile(self, tx, ty):
@@ -130,13 +186,14 @@ class Game:
         t = self.term
         y = len(self.tiles)
         if self.won:
-            msg = t.bold_bright_green(
-                f"Solved in {self.moves} moves (optimal {self.optimal})!") + \
-                "   [n] new maze  [q] quit"
+            info = t.bold_bright_green(
+                f"Solved in {self.steps} steps (optimal {self.optimal})!")
         else:
-            msg = f"Moves: {t.bold(str(self.moves))}   Optimal: {self.optimal}   " \
-                  "[arrows/WASD/hjkl] move  [n] new  [q] quit"
-        print(t.move_xy(0, y) + t.clear_eol + msg, end="", flush=True)
+            info = f"Moves: {t.bold(str(self.moves))}   Steps: {self.steps}   " \
+                   f"Optimal: {self.optimal}   [arrows/WASD/hjkl] move"
+        keys = "[z] undo  [b] trail  [o] optimal  [r] restart  [n] new  [q] quit"
+        print(t.move_xy(0, y) + t.clear_eol + info +
+              t.move_xy(0, y + 1) + t.clear_eol + keys, end="", flush=True)
 
     # -- logic
 
@@ -144,13 +201,56 @@ class Game:
         x, y = self.player
         if not self.tiles[2 * y + 1 + dy][2 * x + 1 + dx]:
             return
+        self.step_to((x + dx, y + dy))
+
+    def step_to(self, new):
+        """Move one step to an adjacent open cell, updating trail, path and counters."""
         old = self.player
-        self.player = (x + dx, y + dy)
-        self.moves += 1
-        self.draw_tile(2 * old[0] + 1, 2 * old[1] + 1)
-        self.draw_tile(2 * self.player[0] + 1, 2 * self.player[1] + 1)
-        if self.player == self.goal:
-            self.won = True
+        self.player = new
+        self.steps += 1
+        passage = passage_tile(old, new)
+        changed = {cell_tile(old), passage, cell_tile(new)}
+        self.visited |= changed
+
+        if new in self.path:
+            # Stepped back onto the path (in a perfect maze, always path[-2]):
+            # cut everything after it off, which undoes those moves.
+            i = self.path.index(new)
+            for a, b in zip(self.path[i:], self.path[i + 1:]):
+                gone = {passage_tile(a, b), cell_tile(b)}
+                self.path_tiles -= gone
+                changed |= gone
+            del self.path[i + 1:]
+        else:
+            self.path.append(new)
+            self.path_tiles |= {passage, cell_tile(new)}
+        changed |= self.update_optimal()
+
+        for tx, ty in changed:
+            self.draw_tile(tx, ty)
+        self.won = self.player == self.goal
+        self.draw_status()
+
+    def undo(self):
+        """Step back along the current path (same as walking back; works after a win)."""
+        if len(self.path) < 2:
+            return
+        self.step_to(self.path[-2])
+
+    def restart(self):
+        """Send the player back to the start of the same maze, clearing moves and trail."""
+        self.reset_player()
+        self.draw_all()
+
+    def toggle_trail(self):
+        self.show_trail = not self.show_trail
+        self.draw_all()
+
+    def toggle_optimal(self):
+        """Show or hide the shortest route from the player to the exit."""
+        self.show_optimal = not self.show_optimal
+        for tx, ty in self.update_optimal():
+            self.draw_tile(tx, ty)
         self.draw_status()
 
     def run(self):
@@ -164,6 +264,14 @@ class Game:
             if name == "n":
                 self.new_maze()
                 self.draw_all()
+            elif name == "r":
+                self.restart()
+            elif name == "z":
+                self.undo()
+            elif name == "b":
+                self.toggle_trail()
+            elif name == "o":
+                self.toggle_optimal()
             elif name in KEYMAP and not self.won:
                 self.try_move(*KEYMAP[name])
 
