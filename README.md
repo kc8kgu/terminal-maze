@@ -1,12 +1,12 @@
 # Terminal Maze
 
-A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, so there's exactly one route from start to exit. You walk it one step at a time, aiming to finish in as few steps as possible. Each level you clear brings a bigger maze, until the maze fills the terminal.
+A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, and early levels add loops so there's more than one way through. You walk it one step at a time, against the clock, aiming to finish in as few steps as possible. Each level you clear brings a bigger maze with fewer loops, until the maze fills the terminal.
 
 ## Requirements
 
 - Python 3
 - A terminal that shows colour and Unicode block characters (Windows Terminal or any modern Linux terminal)
-- A terminal window at least 22×13 characters, and 80 columns or wider so the status lines don't wrap
+- A terminal window at least 22×14 characters, and 80 columns or wider so the status lines don't wrap
 
 ## Setup
 
@@ -38,34 +38,41 @@ To start at a higher level, pass `--level`: `maze.py --level 5`. To replay the s
 
 ## How to play
 
-You start in the top-left corner; the exit is the green block in the bottom-right.
+The maze is centred in the terminal. You start in its top-left corner; the exit is the green block in the bottom-right.
 
 | Key | Action |
 |---|---|
 | Arrow keys / `WASD` / `hjkl` | Move one cell |
-| `z` | Undo: step back one cell along your path |
+| `z` | Undo your last step (free: it doesn't count as a step) |
 | `b` | Show or hide your trail (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
+| `p` | Turn loops on or off (on at start; takes effect from the next maze) |
 | `r` | Restart the same maze |
 | `n` | New maze at the same level (a resized window takes effect on the next maze) |
-| `Enter` | Next level (only after you've reached the exit) |
 | `q` | Quit |
 
-Walking into a wall does nothing. Stepping back along your own path undoes that move.
+Walking into a wall does nothing. Walking back over your trail is just more steps; only `z` takes a step back.
+
+When you reach the exit, the maze is finished: press `q` to quit or any other key for the next level. No other keys work on the win screen, and keys pressed in the first half-second are ignored, so holding a movement key won't skip past it.
 
 ### Levels
 
-Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. After you reach the exit, press `Enter` for the next level. Until then `Enter` does nothing, so you can't skip levels. `n` always gives you a fresh maze at the same level.
+Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. The only way to the next level is to reach the exit, so you can't skip levels. `n` always gives you a fresh maze at the same level.
+
+### Loops
+
+With loops on, some dead ends are opened up so the maze has more than one route. At level 1, half the dead ends become loops; each level opens 5% fewer, so from level 11 on every maze has exactly one route. Press `p` to switch loops off (or back on); the status line shows `(next maze)` until the change takes effect.
 
 ### Scoring
 
-The status line shows your level and three numbers for the current maze:
+The status line shows your level and these numbers for the current maze:
 
-- **Moves:** how far along your current path you are. Backtracking lowers it.
-- **Steps:** every step you've taken, including backtracking and undos. This is your score.
+- **Steps:** every step you've taken, including backtracking. Undone steps don't count. This is your score.
 - **Optimal:** the fewest steps needed to reach the exit.
+- **Undos:** how many times you've pressed `z`.
+- **Time:** how long you've been on this maze. Restarting with `r` doesn't reset it; a new maze does. It stops when you reach the exit.
 
-When you finish, you'll see something like `Level 3 solved in 84 steps (optimal 72)!`. If your steps match optimal, you solved it perfectly.
+When you finish, you'll see something like `Level 3 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.
 
 ### What's on screen
 
@@ -74,6 +81,5 @@ When you finish, you'll see something like `Level 3 solved in 84 steps (optimal 
 | White `██` | You |
 | Green `██` | Exit |
 | Grey `██` | Wall |
-| Cyan `▒▒` | Your current path from the start (with `b`) |
-| Blue `░░` | Places you've visited that aren't on your current path (with `b`) |
-| Yellow `▒▒` | Shortest route from you to the exit (with `o`) |
+| Cyan `▒▒` | Your trail: everywhere you've walked (with `b`) |
+| Yellow `▒▒` | Shortest route from you to the exit (with `o`), or from the start once you've won |
