@@ -47,13 +47,13 @@ Adding loops ("braiding") would break these assumptions.
 - *Settings* such as `show_trail` and `show_optimal` are set once in `__init__` and kept across new mazes and restarts. `level` also lives here: `next_level()` raises it only after a win.
 - *Per-run state* (player, steps, won, `visited`, `path`/`path_tiles`, `optimal_tiles`) is all set in `reset_player()`, which both `new_maze()` and `restart()` call. Any new per-run state goes there.
 
-**Levels.** `maze_size()` turns `level` into the maze size: `LEVEL1_SIZE` plus `LEVEL_GROWTH` per level, capped at what fits in the terminal. The maze is drawn from the top-left corner, with the status rows directly below it. The level is chosen with `--level N`. After a win, `n` calls `next_level()`; before a win, it calls `new_maze()` at the same level.
+**Levels.** `maze_size()` turns `level` into the maze size: `LEVEL1_SIZE` plus `LEVEL_GROWTH` per level, capped at what fits in the terminal. The maze is drawn from the top-left corner, with the status rows directly below it. The level is chosen with `--level N`. `Enter` (`KEY_ENTER`) calls `next_level()`, which does nothing until the maze is won; `n` always calls `new_maze()` at the same level.
 
 **Rendering is incremental.** `tile_str(tx, ty)` decides how each tile looks, using the first match in this order: player (white `██`), exit (green `██`), wall (grey `██`), optimal route (yellow `▒▒`), current path (cyan `▒▒`, when the trail is on), visited (blue `░░`, when the trail is on), floor. Code that changes state collects the changed tile coordinates and calls `draw_tile` on each; `draw_all()` repaints the whole screen and is only used for new maze, restart and the trail toggle. `update_optimal()` follows the same pattern: it returns the tiles whose look changed.
 
-**Status area.** `STATUS_ROWS = 2` rows sit below the maze, and `draw_status` writes both. Row 1 has the level and counts plus the movement-key help; row 2 has the command keys (`[n] new` becomes `[n] next level` after a win). Keep each row at most 80 columns.
+**Status area.** `STATUS_ROWS = 2` rows sit below the maze, and `draw_status` writes both. Row 1 has the level and counts plus the movement-key help, or after a win the win message plus `[Enter] next level`; row 2 has the command keys. Keep each row at most 80 columns.
 
-**Keys.** Movement is in `KEYMAP`: arrows, WASD and hjkl. Those letters are taken, so `h` means left. Commands are handled in `Game.run`: `z` undo, `b` trail, `o` optimal route, `r` restart, `n` new maze (next level after a win), `q` quit. Movement keys are ignored after a win, but `z` still works.
+**Keys.** Movement is in `KEYMAP`: arrows, WASD and hjkl. Those letters are taken, so `h` means left. Commands are handled in `Game.run`: `z` undo, `b` trail, `o` optimal route, `r` restart, `n` new maze, `Enter` next level (only after a win), `q` quit. Movement keys are ignored after a win, but `z` still works.
 
 ## Deferred ideas
 

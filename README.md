@@ -47,14 +47,15 @@ You start in the top-left corner; the exit is the green block in the bottom-righ
 | `b` | Show or hide your trail (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
 | `r` | Restart the same maze |
-| `n` | New maze at the same level; after a win, the next level. A resized window takes effect on the next maze |
+| `n` | New maze at the same level (a resized window takes effect on the next maze) |
+| `Enter` | Next level (only after you've reached the exit) |
 | `q` | Quit |
 
 Walking into a wall does nothing. Stepping back along your own path undoes that move.
 
 ### Levels
 
-Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. After you reach the exit, press `n` for the next level. Before that, `n` gives you a fresh maze at the same level, so you can't skip levels.
+Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. After you reach the exit, press `Enter` for the next level. Until then `Enter` does nothing, so you can't skip levels. `n` always gives you a fresh maze at the same level.
 
 ### Scoring
 

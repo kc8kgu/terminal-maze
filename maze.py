@@ -206,13 +206,13 @@ class Game:
         y = len(self.tiles)
         if self.won:
             info = t.bold_bright_green(f"Level {self.level} solved in {self.steps} "
-                                       f"steps (optimal {self.optimal})!")
+                                       f"steps (optimal {self.optimal})!") + \
+                   "   [Enter] next level"
         else:
             info = f"Level: {self.level}   Moves: {t.bold(str(self.moves))}   " \
                    f"Steps: {self.steps}   Optimal: {self.optimal}   " \
                    f"[arrows/WASD/hjkl] move"
-        new = "[n] next level" if self.won else "[n] new"
-        keys = f"[z] undo  [b] trail  [o] optimal  [r] restart  {new}  [q] quit"
+        keys = "[z] undo  [b] trail  [o] optimal  [r] restart  [n] new  [q] quit"
         print(t.move_xy(0, y) + t.clear_eol + info +
               t.move_xy(0, y + 1) + t.clear_eol + keys, end="", flush=True)
 
@@ -282,12 +282,11 @@ class Game:
             name = key.name if key.is_sequence else key.lower()
             if name == "q":
                 return
-            if name == "n":
-                if self.won:
-                    self.next_level()
-                else:
-                    self.new_maze()  # same level, different maze
-                    self.draw_all()
+            if name == "KEY_ENTER":
+                self.next_level()  # does nothing until the maze is solved
+            elif name == "n":
+                self.new_maze()  # same level, different maze
+                self.draw_all()
             elif name == "r":
                 self.restart()
             elif name == "z":
