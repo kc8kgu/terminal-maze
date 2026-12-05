@@ -4,15 +4,20 @@
 import argparse
 import random
 import sys
-from collections import deque
+import time
+from collections import Counter, deque
 
 from blessed import Terminal
 
 DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]
-STATUS_ROWS = 2
+STATUS_ROWS = 3
 MIN_CELLS = 5
 LEVEL1_SIZE = (8, 5)    # maze size in cells (width, height) at level 1
 LEVEL_GROWTH = (4, 2)   # cells added per level, until the maze fills the terminal
+LOOP_START = 0.50       # share of dead ends opened into loops at level 1
+LOOP_DROP = 0.05        # taken off per level, so mazes are perfect from level 11
+WIN_PAUSE = 0.5         # seconds after a win when keys are ignored, so key-repeat
+                        # doesn't skip the win screen
 
 
 # ---------------------------------------------------------------- generation
@@ -54,6 +59,29 @@ def generate_wilson(cw, ch, rng):
             x, y = x + dx, y + dy
 
     return tiles
+
+
+def braid(tiles, fraction, rng):
+    """Add loops by opening one extra wall at a share of the dead ends (in place)."""
+    ch = (len(tiles) - 1) // 2
+    cw = (len(tiles[0]) - 1) // 2
+
+    def exits(x, y):
+        return sum(tiles[2 * y + 1 + dy][2 * x + 1 + dx] for dx, dy in DIRS
+                   if 0 <= x + dx < cw and 0 <= y + dy < ch)
+
+    dead_ends = [(x, y) for y in range(ch) for x in range(cw) if exits(x, y) == 1]
+    rng.shuffle(dead_ends)
+    for x, y in dead_ends[:round(len(dead_ends) * fraction)]:
+        if exits(x, y) != 1:
+            continue  # already opened by an earlier dead end
+        walls = [(dx, dy) for dx, dy in DIRS
+                 if 0 <= x + dx < cw and 0 <= y + dy < ch
+                 and not tiles[2 * y + 1 + dy][2 * x + 1 + dx]]
+        # Prefer joining two dead ends: removes both with one opening.
+        best = [d for d in walls if exits(x + d[0], y + d[1]) == 1] or walls
+        dx, dy = rng.choice(best)
+        tiles[2 * y + 1 + dy][2 * x + 1 + dx] = True
 
 
 def shortest_path(tiles, start, goal):
@@ -110,7 +138,12 @@ class Game:
         self.level = level
         self.show_trail = True
         self.show_optimal = False
+        self.loops = True  # add loops to new mazes; toggled with p, applies from next maze
         self.new_maze()
+
+    def loop_fraction(self):
+        """Share of dead ends opened into loops at the current level."""
+        return max(0.0, LOOP_START - LOOP_DROP * (self.level - 1))
 
     def maze_size(self):
         """Maze size in cells for the current level, capped by the terminal size."""
@@ -127,10 +160,30 @@ class Game:
         """Generate a fresh maze for the current level."""
         self.cw, self.ch = self.maze_size()
         self.tiles = generate_wilson(self.cw, self.ch, self.rng)
+        self.has_loops = self.loops
+        if self.loops:
+            braid(self.tiles, self.loop_fraction(), self.rng)
         self.start = (0, 0)
         self.goal = (self.cw - 1, self.ch - 1)
+        # Top-left screen position that centres the maze plus status rows.
+        t = self.term
+        self.ox = max(0, (t.width - len(self.tiles[0]) * 2) // 2)
+        self.oy = max(0, (t.height - len(self.tiles) - STATUS_ROWS) // 2)
+        # Wall-clock timer for this maze: kept across restarts, frozen at the first win.
+        self.started_at = time.monotonic()
+        self.solved_at = None
         self.reset_player()
         self.optimal = shortest_path_len(self.tiles, self.start, self.goal)
+
+    def elapsed(self):
+        """Seconds spent on this maze, as whole seconds."""
+        end = self.solved_at if self.solved_at is not None else time.monotonic()
+        return int(end - self.started_at)
+
+    def time_str(self):
+        m, s = divmod(self.elapsed(), 60)
+        h, m = divmod(m, 60)
+        return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
 
     def next_level(self):
         """Go up one level with a new, larger maze (only after a win)."""
@@ -142,22 +195,29 @@ class Game:
 
     def reset_player(self):
         self.player = self.start
-        self.steps = 0  # every step taken, including backtracking
         self.won = False
-        # Breadcrumbs: every tile (cells and passages) the player has walked over.
-        self.visited = {cell_tile(self.start)}
-        # Current path: cells from start to player, with backtracking erased.
-        self.path = [self.start]
-        self.path_tiles = {cell_tile(self.start)}
+        self.undos = 0
+        # Walk history: every cell the player has stood on, in order, with repeats.
+        # Only undo shortens it.
+        self.history = [self.start]
+        # Trail: how many times each tile (cells and passages) has been walked over,
+        # so undo can erase a tile only when no other step covers it.
+        self.trail = Counter({cell_tile(self.start): 1})
         # Optimal route from the player to the exit, shown when show_optimal is on.
         self.optimal_tiles = set()
         self.update_optimal()
 
     def update_optimal(self):
-        """Recompute the player-to-exit route; return the tiles whose look changed."""
+        """Recompute the route to the exit; return the tiles whose look changed.
+
+        Before a win it runs from the player and shows when show_optimal is on.
+        After a win it always shows, from the start, so the solved maze shows the
+        best route over the trail.
+        """
         new = set()
-        if self.show_optimal:
-            cells = shortest_path(self.tiles, self.player, self.goal) or []
+        if self.won or self.show_optimal:
+            origin = self.start if self.won else self.player
+            cells = shortest_path(self.tiles, origin, self.goal) or []
             new = {cell_tile(c) for c in cells}
             new |= {passage_tile(a, b) for a, b in zip(cells, cells[1:])}
         changed = self.optimal_tiles ^ new
@@ -165,9 +225,9 @@ class Game:
         return changed
 
     @property
-    def moves(self):
-        """Moves along the current path; stepping back along it undoes a move."""
-        return len(self.path) - 1
+    def steps(self):
+        """Steps taken, including backtracking; undone steps don't count."""
+        return len(self.history) - 1
 
     # -- rendering
 
@@ -182,39 +242,49 @@ class Game:
             return t.bright_black("██")
         if (tx, ty) in self.optimal_tiles:
             return t.bright_yellow("▒▒")
-        if self.show_trail:
-            if (tx, ty) in self.path_tiles:
-                return t.bright_cyan("▒▒")
-            if (tx, ty) in self.visited:
-                return t.bright_blue("░░")
+        if self.show_trail and (tx, ty) in self.trail:
+            return t.bright_cyan("▒▒")
         return "  "
 
     def draw_tile(self, tx, ty):
-        print(self.term.move_xy(tx * 2, ty) + self.tile_str(tx, ty), end="")
+        print(self.term.move_xy(self.ox + tx * 2, self.oy + ty) + self.tile_str(tx, ty),
+              end="")
 
     def draw_all(self):
         t = self.term
         out = [t.home + t.clear]
         for ty in range(len(self.tiles)):
-            out.append(t.move_xy(0, ty) + "".join(
+            out.append(t.move_xy(self.ox, self.oy + ty) + "".join(
                 self.tile_str(tx, ty) for tx in range(len(self.tiles[0]))))
         print("".join(out), end="")
         self.draw_status()
 
     def draw_status(self):
         t = self.term
-        y = len(self.tiles)
+        y = self.oy + len(self.tiles)
         if self.won:
-            info = t.bold_bright_green(f"Level {self.level} solved in {self.steps} "
-                                       f"steps (optimal {self.optimal})!") + \
-                   "   [Enter] next level"
+            info = t.bold_bright_green(f"Level {self.level} solved: {self.steps} steps "
+                                       f"(optimal {self.optimal}), {self.undos} undos, "
+                                       f"time {self.time_str()}!")
         else:
-            info = f"Level: {self.level}   Moves: {t.bold(str(self.moves))}   " \
-                   f"Steps: {self.steps}   Optimal: {self.optimal}   " \
-                   f"[arrows/WASD/hjkl] move"
-        keys = "[z] undo  [b] trail  [o] optimal  [r] restart  [n] new  [q] quit"
-        print(t.move_xy(0, y) + t.clear_eol + info +
-              t.move_xy(0, y + 1) + t.clear_eol + keys, end="", flush=True)
+            info = f"Level: {self.level}   Steps: {t.bold(str(self.steps))}   " \
+                   f"Optimal: {self.optimal}   Undos: {self.undos}   " \
+                   f"Time: {self.time_str()}"
+        if self.won:
+            keys1 = "Press any key for the next level"
+            keys2 = "[q] quit"
+        else:
+            keys1 = "[arrows/WASD/hjkl] move  [z] undo  [b] trail  [o] optimal"
+            loops = f"[p] loops {'on' if self.loops else 'off'}"
+            if self.loops != self.has_loops:
+                loops += " (next maze)"
+            keys2 = f"{loops}  [r] restart  [n] new  [q] quit"
+        out = []
+        for row, text in enumerate((info, keys1, keys2)):
+            x = max(0, (t.width - t.length(text)) // 2)
+            out.append(t.move_xy(0, y + row) + t.clear_eol + t.move_xy(x, y + row) + text)
+        print("".join(out), end="", flush=True)
+        self.shown_time = self.time_str()
 
     # -- logic
 
@@ -225,38 +295,35 @@ class Game:
         self.step_to((x + dx, y + dy))
 
     def step_to(self, new):
-        """Move one step to an adjacent open cell, updating trail, path and counters."""
+        """Move one step to an adjacent open cell, adding it to the history and trail."""
         old = self.player
-        self.player = new
-        self.steps += 1
-        passage = passage_tile(old, new)
-        changed = {cell_tile(old), passage, cell_tile(new)}
-        self.visited |= changed
-
-        if new in self.path:
-            # Stepped back onto the path (in a perfect maze, always path[-2]):
-            # cut everything after it off, which undoes those moves.
-            i = self.path.index(new)
-            for a, b in zip(self.path[i:], self.path[i + 1:]):
-                gone = {passage_tile(a, b), cell_tile(b)}
-                self.path_tiles -= gone
-                changed |= gone
-            del self.path[i + 1:]
-        else:
-            self.path.append(new)
-            self.path_tiles |= {passage, cell_tile(new)}
-        changed |= self.update_optimal()
-
-        for tx, ty in changed:
-            self.draw_tile(tx, ty)
-        self.won = self.player == self.goal
-        self.draw_status()
+        self.history.append(new)
+        walked = (passage_tile(old, new), cell_tile(new))
+        self.trail.update(walked)
+        self.moved(old, new, walked)
 
     def undo(self):
-        """Step back along the current path (same as walking back; works after a win)."""
-        if len(self.path) < 2:
+        """Take back the last step: it leaves the history, steps and trail."""
+        if len(self.history) < 2:
             return
-        self.step_to(self.path[-2])
+        old = self.history.pop()
+        new = self.history[-1]
+        walked = (passage_tile(new, old), cell_tile(old))
+        self.trail.subtract(walked)
+        self.trail += Counter()  # drop tiles no remaining step covers
+        self.undos += 1
+        self.moved(old, new, walked)
+
+    def moved(self, old, new, walked):
+        """Shared tail of step_to and undo: move the player, redraw, check for a win."""
+        self.player = new
+        self.won = self.player == self.goal  # before update_optimal, which depends on it
+        changed = {cell_tile(old), cell_tile(new), *walked} | self.update_optimal()
+        for tx, ty in changed:
+            self.draw_tile(tx, ty)
+        if self.won and self.solved_at is None:
+            self.solved_at = time.monotonic()
+        self.draw_status()
 
     def restart(self):
         """Send the player back to the start of the same maze, clearing moves and trail."""
@@ -274,16 +341,28 @@ class Game:
             self.draw_tile(tx, ty)
         self.draw_status()
 
+    def toggle_loops(self):
+        """Switch loops on or off; takes effect from the next maze."""
+        self.loops = not self.loops
+        self.draw_status()
+
     def run(self):
         t = self.term
         self.draw_all()
         while True:
-            key = t.inkey()
+            key = t.inkey(timeout=0.2)
+            if not key:
+                # No key pressed: just keep the clock ticking.
+                if self.time_str() != self.shown_time:
+                    self.draw_status()
+                continue
             name = key.name if key.is_sequence else key.lower()
             if name == "q":
                 return
-            if name == "KEY_ENTER":
-                self.next_level()  # does nothing until the maze is solved
+            if self.won:
+                # Win screen: any other key goes on, once the pause has passed.
+                if time.monotonic() - self.solved_at >= WIN_PAUSE:
+                    self.next_level()
             elif name == "n":
                 self.new_maze()  # same level, different maze
                 self.draw_all()
@@ -295,7 +374,9 @@ class Game:
                 self.toggle_trail()
             elif name == "o":
                 self.toggle_optimal()
-            elif name in KEYMAP and not self.won:
+            elif name == "p":
+                self.toggle_loops()
+            elif name in KEYMAP:
                 self.try_move(*KEYMAP[name])
 
 
