@@ -1,6 +1,6 @@
 # Terminal Maze
 
-A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, and early levels add loops so there's more than one way through. You walk it one step at a time, against the clock, aiming to finish in as few steps as possible. Each level is 5 mazes of the same size; solve all 5 and the next level brings a bigger maze with fewer loops, until the maze fills the terminal. Your fewest steps for each maze and each level are saved as high scores.
+A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, and early levels add loops so there's more than one way through. You walk it one step at a time, against the clock, aiming to finish in as few steps as possible. Each level is 5 mazes of the same size; solve all 5 and the next level brings a bigger maze with fewer loops, until the maze fills the terminal.
 
 ## Requirements
 
@@ -83,17 +83,7 @@ The status line shows your level, which of its 5 mazes you're on, and these numb
 - **Undos:** how many steps you've taken back with `z`.
 - **Time:** how long you've been on this maze. Restarting with `r` doesn't reset it; a new maze does. It stops when you reach the exit.
 
-When you finish, you'll see something like `Level 3 maze 2/5 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.
-
-### High scores
-
-The line under the score shows the high scores for where you are:
-
-- **Maze best:** the fewest steps you've ever taken on this maze number at this level.
-- **Level so far:** your steps on the mazes you've solved in this level.
-- **Level best:** your fewest total steps for all 5 mazes of this level.
-
-A new best is announced on the win screen, and after maze 5 you see the level total against your best. Bests are kept per level and maze size, since a smaller window makes smaller mazes. A maze where you used `o` or `h` doesn't count as a record, and neither does that level's total; nor does a level total after `n` shrank the maze partway through. Scores are saved in `high-scores.json` next to `maze.py`; delete it to start over.
+When you finish, you'll see something like `Level 3 Maze 2/5 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.
 
 ### What's on screen
 
