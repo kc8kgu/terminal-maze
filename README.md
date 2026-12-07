@@ -8,33 +8,35 @@ A turn-based maze game for the terminal. Each maze is generated fresh with Wilso
 - A terminal that shows colour and Unicode block characters (Windows Terminal or any modern Linux terminal)
 - A terminal window at least 16×16 characters (22 columns with block walls), and 80 columns or wider so the status lines don't wrap
 
-## Setup
+## Running
 
-Windows (PowerShell):
-
-```powershell
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-```
+One command sets everything up and starts the game. The first time, it creates a virtual environment in `.venv` and installs the packages; after that it starts straight away.
 
 Linux:
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+./play.sh
 ```
 
-## Running
+Windows (PowerShell or cmd, or double-click `play.cmd`):
 
 ```powershell
-.venv\Scripts\python maze.py            # Windows
+.\play
 ```
+
+If you have [uv](https://docs.astral.sh/uv/), `uv run maze.py` also works on either system, with no `.venv` to set up.
+
+### Manual setup
+
+If you'd rather set up the virtual environment yourself:
 
 ```bash
-.venv/bin/python maze.py                # Linux
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip install -r requirements.txt
+.venv/bin/python maze.py                      # Windows: .venv\Scripts\python maze.py
 ```
 
-To start at a higher level, pass `--level`: `maze.py --level 5`. To replay the same mazes, pass a seed: `maze.py --seed 42`. The two can be combined.
+Any of these commands take options. To start at a higher level, pass `--level`: `./play.sh --level 5`. To replay the same mazes, pass a seed: `--seed 42`. The two can be combined.
 
 ## How to play
 

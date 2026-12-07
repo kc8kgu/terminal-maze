@@ -12,7 +12,15 @@ A turn-based maze game for the terminal. All of the game is in `maze.py`: Python
 
 ## Commands
 
-Windows (PowerShell):
+The launchers create `.venv` and install `requirements.txt` when needed (they keep a copy in `.venv/requirements.installed` and reinstall when it differs), then run `maze.py`, passing on all arguments:
+
+```bash
+./play.sh --level 5 --seed 42      # Linux
+play --level 5 --seed 42           # Windows (play.cmd; keep its CRLF line endings)
+uv run maze.py --level 5           # either, with uv (PEP 723 header at the top of maze.py)
+```
+
+Manual setup, Windows (PowerShell):
 
 ```powershell
 python -m venv .venv
@@ -22,7 +30,7 @@ python -m venv .venv
 .venv\Scripts\python maze.py --level 5  # start at level 5
 ```
 
-Linux (bash). Use a venv: system Python on distros such as Arch is externally managed and blocks `pip install`.
+Manual setup, Linux (bash). Use a venv: system Python on distros such as Arch is externally managed and blocks `pip install`.
 
 ```bash
 python -m venv .venv
