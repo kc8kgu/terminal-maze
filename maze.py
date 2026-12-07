@@ -16,7 +16,8 @@ LEVEL1_SIZE = (8, 5)    # maze size in cells (width, height) at level 1
 LEVEL_GROWTH = (4, 2)   # cells added per level, until the maze fills the terminal
 LOOP_START = 0.50       # share of dead ends opened into loops at level 1
 LOOP_DROP = 0.05        # taken off per level, so mazes are perfect from level 11
-WIN_PAUSE = 0.5         # seconds after a win when keys are ignored, so key-repeat
+CELL_W = 2             # screen width of cell columns (odd tx); wall columns are 1
+WIN_PAUSE = 0.5        # seconds after a win when keys are ignored, so key-repeat
                         # doesn't skip the win screen
 
 
@@ -121,6 +122,31 @@ KEYMAP = {
 }
 
 
+# Box-drawing glyph for a wall tile, keyed by which neighbours are also walls:
+# (up, right, down, left).
+WALL_GLYPHS = {
+    (False, False, False, False): "·",
+    (True, False, False, False): "╵", (False, True, False, False): "╶",
+    (False, False, True, False): "╷", (False, False, False, True): "╴",
+    (True, False, True, False): "│", (False, True, False, True): "─",
+    (False, True, True, False): "┌", (False, False, True, True): "┐",
+    (True, True, False, False): "└", (True, False, False, True): "┘",
+    (True, True, True, False): "├", (True, False, True, True): "┤",
+    (False, True, True, True): "┬", (True, True, False, True): "┴",
+    (True, True, True, True): "┼",
+}
+
+
+def tile_width(tx):
+    """Screen width of tile column tx: 1 for wall columns, CELL_W for cell columns."""
+    return CELL_W if tx % 2 else 1
+
+
+def tile_col(tx):
+    """Screen column of tile column tx, relative to the maze's left edge."""
+    return (tx + 1) // 2 + (tx // 2) * CELL_W
+
+
 def cell_tile(cell):
     """Tile coordinates (tx, ty) of a cell."""
     return 2 * cell[0] + 1, 2 * cell[1] + 1
@@ -148,7 +174,7 @@ class Game:
     def maze_size(self):
         """Maze size in cells for the current level, capped by the terminal size."""
         t = self.term
-        max_cw = (t.width // 2 - 1) // 2
+        max_cw = (t.width - 1) // (CELL_W + 1)
         max_ch = (t.height - STATUS_ROWS - 1) // 2
         if max_cw < MIN_CELLS or max_ch < MIN_CELLS:
             raise SystemExit("Terminal too small for a maze — please enlarge it.")
@@ -167,7 +193,7 @@ class Game:
         self.goal = (self.cw - 1, self.ch - 1)
         # Top-left screen position that centres the maze plus status rows.
         t = self.term
-        self.ox = max(0, (t.width - len(self.tiles[0]) * 2) // 2)
+        self.ox = max(0, (t.width - tile_col(len(self.tiles[0]))) // 2)
         self.oy = max(0, (t.height - len(self.tiles) - STATUS_ROWS) // 2)
         # Wall-clock timer for this maze: kept across restarts, frozen at the first win.
         self.started_at = time.monotonic()
@@ -233,22 +259,41 @@ class Game:
 
     def tile_str(self, tx, ty):
         t = self.term
+        w = tile_width(tx)
         cell = ((tx - 1) // 2, (ty - 1) // 2) if tx % 2 and ty % 2 else None
         if cell == self.player:
-            return t.bright_white("██")
+            return t.bright_white("█" * w)
         if cell == self.goal:
-            return t.bright_green("██")
+            return t.bright_green("█" * w)
         if not self.tiles[ty][tx]:
-            return t.bright_black("██")
+            return self.wall_str(tx, ty)
         if (tx, ty) in self.optimal_tiles:
-            return t.bright_yellow("▒▒")
+            return t.bright_yellow("▒" * w)
         if self.show_trail and (tx, ty) in self.trail:
-            return t.bright_cyan("▒▒")
-        return "  "
+            return t.bright_cyan("▒" * w)
+        return " " * w
+
+    def is_wall(self, tx, ty):
+        """True for a wall tile inside the grid; outside the grid counts as open."""
+        return (0 <= ty < len(self.tiles) and 0 <= tx < len(self.tiles[0])
+                and not self.tiles[ty][tx])
+
+    def wall_str(self, tx, ty):
+        """A wall tile as line characters, joined to the neighbouring walls.
+
+        Wall columns are 1 character: just the junction glyph, so vertical lines
+        sit centred between cell columns. In cell columns a wall is a horizontal
+        segment (its left and right neighbours are always corner posts), drawn
+        as a full-width line.
+        """
+        if tx % 2:
+            return "─" * CELL_W
+        return WALL_GLYPHS[(self.is_wall(tx, ty - 1), self.is_wall(tx + 1, ty),
+                            self.is_wall(tx, ty + 1), self.is_wall(tx - 1, ty))]
 
     def draw_tile(self, tx, ty):
-        print(self.term.move_xy(self.ox + tx * 2, self.oy + ty) + self.tile_str(tx, ty),
-              end="")
+        print(self.term.move_xy(self.ox + tile_col(tx), self.oy + ty)
+              + self.tile_str(tx, ty), end="")
 
     def draw_all(self):
         t = self.term

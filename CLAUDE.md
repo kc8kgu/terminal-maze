@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Important
+
+Do not modify any files without confirming the change with the user first.
+
 ## Project
 
 A turn-based maze game for the terminal. All of the game is in `maze.py`: Python using the `blessed` library, and nothing else. `plan.md` is the original MVP design. It is partly out of date: it describes a yellow player and a single status line.
@@ -34,7 +38,7 @@ There is no test suite, linter or build step. The game needs a real interactive 
 
 ## Architecture
 
-**Two coordinate systems.** The maze has `cw × ch` cells, stored as a tile grid `tiles[ty][tx]` (True = open) of size `(2*ch+1) × (2*cw+1)`. Cell `(x, y)` is tile `(2x+1, 2y+1)`, and the tile between two adjacent cells is the passage. Convert with `cell_tile()` and `passage_tile()`. Each tile is drawn 2 characters wide, so screen column = `tx * 2`.
+**Two coordinate systems.** The maze has `cw × ch` cells, stored as a tile grid `tiles[ty][tx]` (True = open) of size `(2*ch+1) × (2*cw+1)`. Cell `(x, y)` is tile `(2x+1, 2y+1)`, and the tile between two adjacent cells is the passage. Convert with `cell_tile()` and `passage_tile()`. Tile columns have two widths on screen: wall columns (even `tx`) are 1 character and cell columns (odd `tx`) are `CELL_W` = 2, so vertical walls sit centred between cells. Use `tile_width(tx)` and `tile_col(tx)` (screen column relative to the maze's left edge); never assume a fixed width per tile.
 
 **Mazes may have loops.** `generate_wilson` builds a perfect maze (a spanning tree, one route between any two cells). When loops are on, `braid()` then opens one extra wall at a share of the dead ends, preferring a neighbour that is also a dead end. The share is `loop_fraction()`: `LOOP_START` minus `LOOP_DROP` per level, so loops thin out as levels rise and mazes are perfect from level 11. `shortest_path` is a BFS, so it finds the optimal route either way.
 
@@ -45,9 +49,9 @@ There is no test suite, linter or build step. The game needs a real interactive 
 - *Per-maze state* is set in `new_maze()` and kept across restarts: the screen offset (`ox`, `oy`), `has_loops` (whether this maze was braided; `p` only changes `loops`, which applies from the next maze) and the timer (`started_at`, `solved_at`). The timer stops at the first win on a maze and is not reset by `r`.
 - *Per-run state* (player, won, `undos`, `history`, `trail`, `optimal_tiles`) is all set in `reset_player()`, which both `new_maze()` and `restart()` call. Any new per-run state goes there.
 
-**Levels.** `maze_size()` turns `level` into the maze size: `LEVEL1_SIZE` plus `LEVEL_GROWTH` per level, capped at what fits in the terminal. The maze and status rows are centred as a block: every draw adds the offset `ox`/`oy` (screen column = `ox + tx * 2`, row = `oy + ty`). The level is chosen with `--level N`. On the win screen any key except `q` calls `next_level()` (see Keys); `n` always calls `new_maze()` at the same level.
+**Levels.** `maze_size()` turns `level` into the maze size: `LEVEL1_SIZE` plus `LEVEL_GROWTH` per level, capped at what fits in the terminal. The maze and status rows are centred as a block: every draw adds the offset `ox`/`oy` (screen column = `ox + tile_col(tx)`, row = `oy + ty`). The level is chosen with `--level N`. On the win screen any key except `q` calls `next_level()` (see Keys); `n` always calls `new_maze()` at the same level.
 
-**Rendering is incremental.** `tile_str(tx, ty)` decides how each tile looks, using the first match in this order: player (white `██`), exit (green `██`), wall (grey `██`), optimal route (yellow `▒▒`), trail (cyan `▒▒`, when the trail is on), floor. Code that changes state collects the changed tile coordinates and calls `draw_tile` on each; `draw_all()` repaints the whole screen and is only used for new maze, restart and the trail toggle. `update_optimal()` follows the same pattern: it returns the tiles whose look changed. Before a win it routes from the player and shows when `show_optimal` is on. After a win it always shows, routed from the start, so the best route appears over the trail. `moved()` sets `won` before calling `update_optimal()` for this reason.
+**Rendering is incremental.** `tile_str(tx, ty)` decides how each tile looks, using the first match in this order: player (white `█`), exit (green `█`), wall (box-drawing line from `wall_str`: in wall columns the junction glyph from `WALL_GLYPHS`, picked by which of the 4 neighbours are walls; in cell columns always `─`), optimal route (yellow `▒`), trail (cyan `▒`, when the trail is on), floor; each is repeated to the tile's width. Code that changes state collects the changed tile coordinates and calls `draw_tile` on each; `draw_all()` repaints the whole screen and is only used for new maze, restart and the trail toggle. `update_optimal()` follows the same pattern: it returns the tiles whose look changed. Before a win it routes from the player and shows when `show_optimal` is on. After a win it always shows, routed from the start, so the best route appears over the trail. `moved()` sets `won` before calling `update_optimal()` for this reason.
 
 **Status area.** `STATUS_ROWS = 3` rows sit below the maze, and `draw_status` writes them all. Row 1 has the level, steps, optimal, undos and timer, or after a win the win message; row 2 has movement and helper keys; row 3 has the loops setting and `r`/`n`/`q`. On the win screen rows 2 and 3 say to press any key for the next level, or `q` to quit. Each row is centred on its own. Keep each row at most 80 columns. `run` polls `inkey(timeout=0.2)` and redraws the status only when the displayed time changes.
 
