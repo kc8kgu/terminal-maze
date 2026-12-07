@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Important
 
-Do not modify any files without confirming the change with the user first.
+Before modifying any file, show the user the exact change (what will be added, removed, or replaced) and wait for explicit confirmation. A general "go ahead" after a plan discussion is not sufficient — confirmation must come after the specific edits are stated.
 
 ## Project
 

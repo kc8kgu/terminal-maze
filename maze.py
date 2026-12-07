@@ -10,7 +10,7 @@ from collections import Counter, deque
 from blessed import Terminal
 
 DIRS = [(0, -1), (1, 0), (0, 1), (-1, 0)]
-STATUS_ROWS = 3
+STATUS_ROWS = 5
 MIN_CELLS = 5
 LEVEL1_SIZE = (8, 5)    # maze size in cells (width, height) at level 1
 LEVEL_GROWTH = (4, 2)   # cells added per level, until the maze fills the terminal
@@ -118,7 +118,6 @@ def shortest_path_len(tiles, start, goal):
 KEYMAP = {
     "KEY_UP": (0, -1), "KEY_DOWN": (0, 1), "KEY_LEFT": (-1, 0), "KEY_RIGHT": (1, 0),
     "w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0),
-    "k": (0, -1), "j": (0, 1), "h": (-1, 0), "l": (1, 0),
 }
 
 
@@ -164,6 +163,7 @@ class Game:
         self.level = level
         self.show_trail = True
         self.show_optimal = False
+        self.show_line_walls = True
         self.loops = True  # add loops to new mazes; toggled with p, applies from next maze
         self.new_maze()
 
@@ -193,7 +193,7 @@ class Game:
         self.goal = (self.cw - 1, self.ch - 1)
         # Top-left screen position that centres the maze plus status rows.
         t = self.term
-        self.ox = max(0, (t.width - tile_col(len(self.tiles[0]))) // 2)
+        self.ox = max(0, (t.width - self._tile_col(len(self.tiles[0]))) // 2)
         self.oy = max(0, (t.height - len(self.tiles) - STATUS_ROWS) // 2)
         # Wall-clock timer for this maze: kept across restarts, frozen at the first win.
         self.started_at = time.monotonic()
@@ -231,7 +231,17 @@ class Game:
         self.trail = Counter({cell_tile(self.start): 1})
         # Optimal route from the player to the exit, shown when show_optimal is on.
         self.optimal_tiles = set()
+        self.hint_until = None
         self.update_optimal()
+
+    def _hint_active(self):
+        return self.hint_until is not None and time.monotonic() < self.hint_until
+
+    def _tile_col(self, tx):
+        return tile_col(tx) if self.show_line_walls else tx * 2
+
+    def _tile_width(self, tx):
+        return tile_width(tx) if self.show_line_walls else 2
 
     def update_optimal(self):
         """Recompute the route to the exit; return the tiles whose look changed.
@@ -241,7 +251,7 @@ class Game:
         best route over the trail.
         """
         new = set()
-        if self.won or self.show_optimal:
+        if self.won or self.show_optimal or self._hint_active():
             origin = self.start if self.won else self.player
             cells = shortest_path(self.tiles, origin, self.goal) or []
             new = {cell_tile(c) for c in cells}
@@ -259,14 +269,16 @@ class Game:
 
     def tile_str(self, tx, ty):
         t = self.term
-        w = tile_width(tx)
+        w = self._tile_width(tx)
         cell = ((tx - 1) // 2, (ty - 1) // 2) if tx % 2 and ty % 2 else None
         if cell == self.player:
             return t.bright_white("█" * w)
         if cell == self.goal:
             return t.bright_green("█" * w)
         if not self.tiles[ty][tx]:
-            return self.wall_str(tx, ty)
+            if self.show_line_walls:
+                return self.wall_str(tx, ty)
+            return t.bright_black("█" * w)
         if (tx, ty) in self.optimal_tiles:
             return t.bright_yellow("▒" * w)
         if self.show_trail and (tx, ty) in self.trail:
@@ -292,7 +304,7 @@ class Game:
                             self.is_wall(tx, ty + 1), self.is_wall(tx - 1, ty))]
 
     def draw_tile(self, tx, ty):
-        print(self.term.move_xy(self.ox + tile_col(tx), self.oy + ty)
+        print(self.term.move_xy(self.ox + self._tile_col(tx), self.oy + ty)
               + self.tile_str(tx, ty), end="")
 
     def draw_all(self):
@@ -319,15 +331,17 @@ class Game:
             keys1 = "Press any key for the next level"
             keys2 = "[q] quit"
         else:
-            keys1 = "[arrows/WASD/hjkl] move  [z] undo  [b] trail  [o] optimal"
+            keys1 = "[arrows/WASD] move  [z] undo  [b] trail  [o] optimal  [v] walls  [h] hint"
             loops = f"[p] loops {'on' if self.loops else 'off'}"
             if self.loops != self.has_loops:
                 loops += " (next maze)"
-            keys2 = f"{loops}  [r] restart  [n] new  [q] quit"
+            keys2 = f"{loops}  [r] restart  [1] lvl 1  [c] cheat  [n] new  [q] quit"
         out = []
-        for row, text in enumerate((info, keys1, keys2)):
+        for row in range(STATUS_ROWS):
+            out.append(t.move_xy(0, y + row) + t.clear_eol)
+        for text, row in ((info, 1), (keys1, 3), (keys2, 4)):
             x = max(0, (t.width - t.length(text)) // 2)
-            out.append(t.move_xy(0, y + row) + t.clear_eol + t.move_xy(x, y + row) + text)
+            out.append(t.move_xy(x, y + row) + text)
         print("".join(out), end="", flush=True)
         self.shown_time = self.time_str()
 
@@ -391,13 +405,22 @@ class Game:
         self.loops = not self.loops
         self.draw_status()
 
+    def toggle_wall_style(self):
+        self.show_line_walls = not self.show_line_walls
+        t = self.term
+        self.ox = max(0, (t.width - self._tile_col(len(self.tiles[0]))) // 2)
+        self.draw_all()
+
     def run(self):
         t = self.term
         self.draw_all()
         while True:
             key = t.inkey(timeout=0.2)
             if not key:
-                # No key pressed: just keep the clock ticking.
+                if self.hint_until is not None and not self._hint_active():
+                    self.hint_until = None
+                    for tx, ty in self.update_optimal():
+                        self.draw_tile(tx, ty)
                 if self.time_str() != self.shown_time:
                     self.draw_status()
                 continue
@@ -421,6 +444,20 @@ class Game:
                 self.toggle_optimal()
             elif name == "p":
                 self.toggle_loops()
+            elif name == "v":
+                self.toggle_wall_style()
+            elif name == "h":
+                self.hint_until = time.monotonic() + 1.0
+                for tx, ty in self.update_optimal():
+                    self.draw_tile(tx, ty)
+            elif name == "1":
+                self.level = 1
+                self.new_maze()
+                self.draw_all()
+            elif name == "c":
+                self.level += 1
+                self.new_maze()
+                self.draw_all()
             elif name in KEYMAP:
                 self.try_move(*KEYMAP[name])
 
