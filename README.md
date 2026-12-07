@@ -42,13 +42,17 @@ The maze is centred in the terminal. You start in its top-left corner; the exit 
 
 | Key | Action |
 |---|---|
-| Arrow keys / `WASD` / `hjkl` | Move one cell |
+| Arrow keys / `WASD` | Move one cell |
 | `z` | Undo your last step (free: it doesn't count as a step) |
 | `b` | Show or hide your trail (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
+| `h` | Flash the shortest route from you to the exit for 1 second |
+| `v` | Switch walls between thin lines and solid blocks (lines at start) |
 | `p` | Turn loops on or off (on at start; takes effect from the next maze) |
 | `r` | Restart the same maze |
 | `n` | New maze at the same level (a resized window takes effect on the next maze) |
+| `1` | Go back to level 1 with a new maze |
+| `c` | Cheat: skip to the next level without reaching the exit |
 | `q` | Quit |
 
 Walking into a wall does nothing. Walking back over your trail is just more steps; only `z` takes a step back.
@@ -57,7 +61,7 @@ When you reach the exit, the maze is finished: press `q` to quit or any other ke
 
 ### Levels
 
-Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. The only way to the next level is to reach the exit, so you can't skip levels. `n` always gives you a fresh maze at the same level.
+Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. Normally the way to the next level is to reach the exit, but `c` skips a level and `1` sends you back to level 1. `n` always gives you a fresh maze at the same level.
 
 ### Loops
 
@@ -80,6 +84,6 @@ When you finish, you'll see something like `Level 3 solved: 84 steps (optimal 72
 |---|---|
 | White `██` | You |
 | Green `██` | Exit |
-| Grey `██` | Wall |
+| Thin lines `─│┼` | Wall (or grey `██` blocks after `v`) |
 | Cyan `▒▒` | Your trail: everywhere you've walked (with `b`) |
-| Yellow `▒▒` | Shortest route from you to the exit (with `o`), or from the start once you've won |
+| Yellow `▒▒` | Shortest route from you to the exit (with `o`, or for a second with `h`), or from the start once you've won |
