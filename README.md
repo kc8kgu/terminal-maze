@@ -6,7 +6,7 @@ A turn-based maze game for the terminal. Each maze is generated fresh with Wilso
 
 - Python 3
 - A terminal that shows colour and Unicode block characters (Windows Terminal or any modern Linux terminal)
-- A terminal window at least 22×14 characters, and 80 columns or wider so the status lines don't wrap
+- A terminal window at least 16×16 characters (22 columns with block walls), and 80 columns or wider so the status lines don't wrap
 
 ## Setup
 
@@ -47,7 +47,7 @@ The maze is centred in the terminal. You start in its top-left corner; the exit 
 | `b` | Show or hide your trail (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
 | `h` | Flash the shortest route from you to the exit for 1 second |
-| `v` | Switch walls between thin lines and solid blocks (lines at start) |
+| `v` | Switch walls between thin lines and solid blocks (lines at start; ignored if the maze is too wide for blocks) |
 | `p` | Turn loops on or off (on at start; takes effect from the next maze) |
 | `r` | Restart the same maze |
 | `n` | New maze at the same level (a resized window takes effect on the next maze) |
@@ -61,7 +61,7 @@ When you reach the exit, the maze is finished: press `q` to quit or any other ke
 
 ### Levels
 
-Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. Normally the way to the next level is to reach the exit, but `c` skips a level and `1` sends you back to level 1. `n` always gives you a fresh maze at the same level.
+Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. Block walls are wider, so with them on, new mazes are capped narrower. Normally the way to the next level is to reach the exit, but `c` skips a level and `1` sends you back to level 1. `n` always gives you a fresh maze at the same level.
 
 ### Loops
 
@@ -73,7 +73,7 @@ The status line shows your level and these numbers for the current maze:
 
 - **Steps:** every step you've taken, including backtracking. Undone steps don't count. This is your score.
 - **Optimal:** the fewest steps needed to reach the exit.
-- **Undos:** how many times you've pressed `z`.
+- **Undos:** how many steps you've taken back with `z`.
 - **Time:** how long you've been on this maze. Restarting with `r` doesn't reset it; a new maze does. It stops when you reach the exit.
 
 When you finish, you'll see something like `Level 3 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.

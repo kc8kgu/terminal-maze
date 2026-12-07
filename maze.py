@@ -172,9 +172,16 @@ class Game:
         return max(0.0, LOOP_START - LOOP_DROP * (self.level - 1))
 
     def maze_size(self):
-        """Maze size in cells for the current level, capped by the terminal size."""
+        """Maze size in cells for the current level, capped by the terminal size.
+
+        The width cap depends on the wall style: line walls take CELL_W + 1
+        columns per cell plus 1, block walls 4 per cell plus 2.
+        """
         t = self.term
-        max_cw = (t.width - 1) // (CELL_W + 1)
+        if self.show_line_walls:
+            max_cw = (t.width - 1) // (CELL_W + 1)
+        else:
+            max_cw = (t.width - 2) // 4
         max_ch = (t.height - STATUS_ROWS - 1) // 2
         if max_cw < MIN_CELLS or max_ch < MIN_CELLS:
             raise SystemExit("Terminal too small for a maze — please enlarge it.")
@@ -406,8 +413,11 @@ class Game:
         self.draw_status()
 
     def toggle_wall_style(self):
-        self.show_line_walls = not self.show_line_walls
+        """Switch between line and block walls; ignored if block walls wouldn't fit."""
         t = self.term
+        if self.show_line_walls and len(self.tiles[0]) * 2 > t.width:
+            return  # block walls are wider; this maze doesn't fit with them
+        self.show_line_walls = not self.show_line_walls
         self.ox = max(0, (t.width - self._tile_col(len(self.tiles[0]))) // 2)
         self.draw_all()
 
