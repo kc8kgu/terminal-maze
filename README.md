@@ -40,11 +40,14 @@ To start at a higher level, pass `--level`: `maze.py --level 5`. To replay the s
 
 The maze is centred in the terminal. You start in its top-left corner; the exit is the green block in the bottom-right.
 
+With fog of war on, you only see what you've had a line of sight to: from each cell you stand on, you see straight down every open corridor to the next wall, plus every cell within 2 steps of you (counting only straight moves, and seeing through walls). What you've seen stays visible until you restart. The exit, your trail and the yellow route (`o`/`h`) always show, and the fog lifts when you reach the exit.
+
 | Key | Action |
 |---|---|
 | Arrow keys / `WASD` | Move one cell |
 | `z` | Undo your last step (free: it doesn't count as a step) |
 | `b` | Show or hide your trail (on at start) |
+| `f` | Turn fog of war on or off (on at start) |
 | `o` | Show or hide the shortest route from you to the exit (off at start) |
 | `h` | Flash the shortest route from you to the exit for 1 second |
 | `v` | Switch walls between thin lines and solid blocks (lines at start; ignored if the maze is too wide for blocks) |
@@ -88,4 +91,5 @@ When you finish, you'll see something like `Level 3 solved: 84 steps (optimal 72
 | Green `██` | Exit |
 | Thin lines `─│┼` | Wall (or grey `██` blocks after `v`) |
 | Cyan `▒▒` | Your trail: everywhere you've walked (with `b`) |
+| Blank | Not seen yet (with fog of war on) |
 | Yellow `▒▒` | Shortest route from you to the exit (with `o`, or for a second with `h`), or from the start once you've won |

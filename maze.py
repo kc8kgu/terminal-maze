@@ -16,7 +16,9 @@ LEVEL1_SIZE = (8, 5)    # maze size in cells (width, height) at level 1
 LEVEL_GROWTH = (4, 2)   # cells added per level, until the maze fills the terminal
 LOOP_START = 0.50       # share of dead ends opened into loops at level 1
 LOOP_DROP = 0.05        # taken off per level, so mazes are perfect from level 11
-CELL_W = 2             # screen width of cell columns (odd tx); wall columns are 1
+FOG_RADIUS = 2         # fog: cells within this many straight steps (a diamond,
+                        # through walls) are revealed around each cell stood on
+CELL_W = 2           # screen width of cell columns (odd tx); wall columns are 1
 WIN_PAUSE = 0.5        # seconds after a win when keys are ignored, so key-repeat
                         # doesn't skip the win screen
 
@@ -165,6 +167,7 @@ class Game:
         self.show_optimal = False
         self.show_line_walls = True
         self.loops = True  # add loops to new mazes; toggled with p, applies from next maze
+        self.fog = True    # hide what the player hasn't seen yet; toggled with f
         # Screen state, set by draw_all: the terminal size it drew for, and whether
         # the maze didn't fit (the too-small message is showing instead).
         self.screen_size = None
@@ -245,7 +248,50 @@ class Game:
         # Optimal route from the player to the exit, shown when show_optimal is on.
         self.optimal_tiles = set()
         self.hint_until = None
+        # Fog of war: tiles the player has had a line of sight to. Only grows
+        # during a run (undo doesn't hide anything again).
+        self.seen = set()
+        self.reveal(self.start)
         self.update_optimal()
+
+    def reveal(self, cell):
+        """Mark what is visible from cell as seen; return the tiles to redraw.
+
+        From cell the player sees straight along each open corridor until a
+        wall, and every cell within FOG_RADIUS straight steps (a diamond, seen
+        through walls), plus the 3x3 block of tiles (walls and corner posts)
+        around every cell seen. The returned set also holds the neighbours of new tiles,
+        since a line-wall glyph depends on which neighbouring walls are seen.
+        """
+        tw, th = len(self.tiles[0]), len(self.tiles)
+        new = set()
+
+        def look(c):
+            cx, cy = cell_tile(c)
+            for ty in range(cy - 1, cy + 2):
+                for tx in range(cx - 1, cx + 2):
+                    if (tx, ty) not in self.seen:
+                        self.seen.add((tx, ty))
+                        new.add((tx, ty))
+
+        x0, y0 = cell
+        for y in range(max(0, y0 - FOG_RADIUS), min(self.ch, y0 + FOG_RADIUS + 1)):
+            reach = FOG_RADIUS - abs(y - y0)
+            for x in range(max(0, x0 - reach), min(self.cw, x0 + reach + 1)):
+                look((x, y))
+        for dx, dy in DIRS:
+            x, y = cell
+            while self.tiles[2 * y + 1 + dy][2 * x + 1 + dx]:
+                x, y = x + dx, y + dy
+                look((x, y))
+        redraw = set(new)
+        for tx, ty in new:
+            redraw.update((tx + dx, ty + dy) for dx, dy in DIRS)
+        return {(tx, ty) for tx, ty in redraw if 0 <= tx < tw and 0 <= ty < th}
+
+    def _hidden(self, tx, ty):
+        """True if fog hides this tile (fog lifts after a win)."""
+        return self.fog and not self.won and (tx, ty) not in self.seen
 
     def _hint_active(self):
         return self.hint_until is not None and time.monotonic() < self.hint_until
@@ -304,20 +350,23 @@ class Game:
             return t.bright_white("█" * w)
         if cell == self.goal:
             return t.bright_green("█" * w)
+        if (tx, ty) in self.optimal_tiles:
+            return t.bright_yellow("▒" * w)  # the route shows through fog
+        if self._hidden(tx, ty):
+            return " " * w
         if not self.tiles[ty][tx]:
             if self.show_line_walls:
                 return self.wall_str(tx, ty)
             return t.bright_black("█" * w)
-        if (tx, ty) in self.optimal_tiles:
-            return t.bright_yellow("▒" * w)
         if self.show_trail and (tx, ty) in self.trail:
             return t.bright_cyan("▒" * w)
         return " " * w
 
     def is_wall(self, tx, ty):
-        """True for a wall tile inside the grid; outside the grid counts as open."""
+        """True for a visible wall tile inside the grid; outside the grid and
+        walls hidden by fog count as open, so line walls don't hint at them."""
         return (0 <= ty < len(self.tiles) and 0 <= tx < len(self.tiles[0])
-                and not self.tiles[ty][tx])
+                and not self.tiles[ty][tx] and not self._hidden(tx, ty))
 
     def wall_str(self, tx, ty):
         """A wall tile as line characters, joined to the neighbouring walls.
@@ -394,7 +443,8 @@ class Game:
             keys1 = "Press any key for the next level"
             keys2 = "[q] quit"
         else:
-            keys1 = "[arrows/WASD] move  [z] undo  [b] trail  [o] optimal  [v] walls  [h] hint"
+            keys1 = ("[arrows/WASD]  [z] undo  [b] trail  [o] optimal  [v] walls  [h] hint"
+                     "  [f] fog")
             loops = f"[p] loops {'on' if self.loops else 'off'}"
             if self.loops != self.has_loops:
                 loops += " (next maze)"
@@ -440,11 +490,15 @@ class Game:
         """Shared tail of step_to and undo: move the player, redraw, check for a win."""
         self.player = new
         self.won = self.player == self.goal  # before update_optimal, which depends on it
-        changed = {cell_tile(old), cell_tile(new), *walked} | self.update_optimal()
-        for tx, ty in changed:
-            self.draw_tile(tx, ty)
+        changed = ({cell_tile(old), cell_tile(new), *walked} | self.update_optimal()
+                   | self.reveal(new))
         if self.won and self.solved_at is None:
             self.solved_at = time.monotonic()
+        if self.won and self.fog:
+            self.draw_all()  # the fog lifts: show the whole maze
+            return
+        for tx, ty in changed:
+            self.draw_tile(tx, ty)
         self.draw_status()
 
     def restart(self):
@@ -454,6 +508,10 @@ class Game:
 
     def toggle_trail(self):
         self.show_trail = not self.show_trail
+        self.draw_all()
+
+    def toggle_fog(self):
+        self.fog = not self.fog
         self.draw_all()
 
     def toggle_optimal(self):
@@ -516,6 +574,8 @@ class Game:
                 self.undo()
             elif name == "b":
                 self.toggle_trail()
+            elif name == "f":
+                self.toggle_fog()
             elif name == "o":
                 self.toggle_optimal()
             elif name == "p":
