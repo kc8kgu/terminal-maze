@@ -60,7 +60,7 @@ With fog of war on, you only see what you've had a line of sight to: from each c
 | `c` | Cheat: skip to maze 1 of the next level without reaching the exit |
 | `q` | Quit |
 
-You can resize the window at any time: the maze recentres and keeps your progress, and every maze in the level stays the same size. The size is set from the window when a level starts. If the window gets too small for the current maze, the game pauses with a message until you enlarge it; press `n` for a smaller maze that fits (the rest of the level uses that size, and the level total no longer counts as a record), or `q` to quit.
+You can resize the window at any time: the maze recentres and keeps your progress, and every maze in the level stays the same size. The size is set from the window when a level starts. If the window gets too small for the current maze, the game pauses with a message until you enlarge it; press `n` for a smaller maze that fits (the rest of the level uses that size), or `q` to quit.
 
 Walking into a wall does nothing. Walking back over your trail is just more steps; only `z` takes a step back.
 

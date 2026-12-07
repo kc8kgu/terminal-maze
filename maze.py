@@ -217,7 +217,7 @@ class Game:
         self.new_maze()
 
     def resize_level(self):
-        """Refit the level's size to the window (n while paused), from the next maze on."""
+        """Refit the level's size to the window (n while paused) and start a new maze at it."""
         self.level_size = self.maze_size()
         self.new_maze()
 
@@ -462,7 +462,7 @@ class Game:
                                        f"(optimal {self.optimal}), {self.undos} undos, "
                                        f"time {self.time_str()}!")
         else:
-            info = f"Level: {self.level}   Maze: {maze_of}   Steps:{t.bold(str(self.steps))}   " \
+            info = f"Level: {self.level}   Maze: {maze_of}   Steps: {t.bold(str(self.steps))}   " \
                    f"Optimal: {self.optimal}   Undos: {self.undos}   " \
                    f"Time: {self.time_str()}"
         if self.won:
