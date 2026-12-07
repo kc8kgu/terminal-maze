@@ -165,14 +165,18 @@ class Game:
         self.show_optimal = False
         self.show_line_walls = True
         self.loops = True  # add loops to new mazes; toggled with p, applies from next maze
+        # Screen state, set by draw_all: the terminal size it drew for, and whether
+        # the maze didn't fit (the too-small message is showing instead).
+        self.screen_size = None
+        self.paused = False
         self.new_maze()
 
     def loop_fraction(self):
         """Share of dead ends opened into loops at the current level."""
         return max(0.0, LOOP_START - LOOP_DROP * (self.level - 1))
 
-    def maze_size(self):
-        """Maze size in cells for the current level, capped by the terminal size.
+    def max_cells(self):
+        """Largest maze in cells (width, height) that fits the terminal right now.
 
         The width cap depends on the wall style: line walls take CELL_W + 1
         columns per cell plus 1, block walls 4 per cell plus 2.
@@ -183,6 +187,11 @@ class Game:
         else:
             max_cw = (t.width - 2) // 4
         max_ch = (t.height - STATUS_ROWS - 1) // 2
+        return max_cw, max_ch
+
+    def maze_size(self):
+        """Maze size in cells for the current level, capped by the terminal size."""
+        max_cw, max_ch = self.max_cells()
         if max_cw < MIN_CELLS or max_ch < MIN_CELLS:
             raise SystemExit("Terminal too small for a maze — please enlarge it.")
         grow = self.level - 1
@@ -198,10 +207,7 @@ class Game:
             braid(self.tiles, self.loop_fraction(), self.rng)
         self.start = (0, 0)
         self.goal = (self.cw - 1, self.ch - 1)
-        # Top-left screen position that centres the maze plus status rows.
-        t = self.term
-        self.ox = max(0, (t.width - self._tile_col(len(self.tiles[0]))) // 2)
-        self.oy = max(0, (t.height - len(self.tiles) - STATUS_ROWS) // 2)
+        self._centre()
         # Wall-clock timer for this maze: kept across restarts, frozen at the first win.
         self.started_at = time.monotonic()
         self.solved_at = None
@@ -249,6 +255,22 @@ class Game:
 
     def _tile_width(self, tx):
         return tile_width(tx) if self.show_line_walls else 2
+
+    def _maze_width(self):
+        """Screen width of the whole maze in the current wall style."""
+        return self._tile_col(len(self.tiles[0]))
+
+    def _centre(self):
+        """Set the top-left screen position that centres the maze plus status rows."""
+        t = self.term
+        self.ox = max(0, (t.width - self._maze_width()) // 2)
+        self.oy = max(0, (t.height - len(self.tiles) - STATUS_ROWS) // 2)
+
+    def fits(self):
+        """True if the current maze and its status rows fit the terminal."""
+        t = self.term
+        return (self._maze_width() <= t.width
+                and len(self.tiles) + STATUS_ROWS <= t.height)
 
     def update_optimal(self):
         """Recompute the route to the exit; return the tiles whose look changed.
@@ -315,13 +337,47 @@ class Game:
               + self.tile_str(tx, ty), end="")
 
     def draw_all(self):
+        """Repaint the whole screen, or the too-small message if the maze doesn't fit."""
         t = self.term
+        self.screen_size = (t.width, t.height)
+        self.paused = not self.fits()
+        if self.paused:
+            self.draw_too_small()
+            return
         out = [t.home + t.clear]
         for ty in range(len(self.tiles)):
             out.append(t.move_xy(self.ox, self.oy + ty) + "".join(
                 self.tile_str(tx, ty) for tx in range(len(self.tiles[0]))))
         print("".join(out), end="")
         self.draw_status()
+
+    def can_fit_new_maze(self):
+        """True if the terminal is big enough for the smallest maze."""
+        return min(self.max_cells()) >= MIN_CELLS
+
+    def draw_too_small(self):
+        """Replace the screen with a message while the window is too small."""
+        t = self.term
+        lines = ["Window too small for this maze",
+                 f"(need {self._maze_width()}x{len(self.tiles) + STATUS_ROWS}, "
+                 f"have {t.width}x{t.height}).",
+                 "Enlarge it to carry on."]
+        if not self.won and self.can_fit_new_maze():
+            lines.append("[n] new maze that fits  [q] quit")
+        else:
+            lines.append("[q] quit")
+        top = max(0, (t.height - len(lines)) // 2)
+        out = [t.home + t.clear]
+        for i, text in enumerate(lines):
+            out.append(t.move_xy(max(0, (t.width - len(text)) // 2), top + i) + text)
+        print("".join(out), end="", flush=True)
+
+    def check_resize(self):
+        """Recentre and repaint if the terminal size changed since the last repaint."""
+        t = self.term
+        if (t.width, t.height) != self.screen_size:
+            self._centre()
+            self.draw_all()
 
     def draw_status(self):
         t = self.term
@@ -418,7 +474,7 @@ class Game:
         if self.show_line_walls and len(self.tiles[0]) * 2 > t.width:
             return  # block walls are wider; this maze doesn't fit with them
         self.show_line_walls = not self.show_line_walls
-        self.ox = max(0, (t.width - self._tile_col(len(self.tiles[0]))) // 2)
+        self._centre()
         self.draw_all()
 
     def run(self):
@@ -426,6 +482,16 @@ class Game:
         self.draw_all()
         while True:
             key = t.inkey(timeout=0.2)
+            self.check_resize()
+            if self.paused:
+                # Window too small: only q, or n for a maze sized to fit (not after a win).
+                name = key.name if key.is_sequence else key.lower()
+                if name == "q":
+                    return
+                if name == "n" and not self.won and self.can_fit_new_maze():
+                    self.new_maze()
+                    self.draw_all()
+                continue
             if not key:
                 if self.hint_until is not None and not self._hint_active():
                     self.hint_until = None

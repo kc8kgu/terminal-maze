@@ -50,10 +50,12 @@ The maze is centred in the terminal. You start in its top-left corner; the exit 
 | `v` | Switch walls between thin lines and solid blocks (lines at start; ignored if the maze is too wide for blocks) |
 | `p` | Turn loops on or off (on at start; takes effect from the next maze) |
 | `r` | Restart the same maze |
-| `n` | New maze at the same level (a resized window takes effect on the next maze) |
+| `n` | New maze at the same level, sized to the window as it is now |
 | `1` | Go back to level 1 with a new maze |
 | `c` | Cheat: skip to the next level without reaching the exit |
 | `q` | Quit |
+
+You can resize the window at any time: the maze recentres and keeps your progress, but its size only changes with the next maze. If the window gets too small for the current maze, the game pauses with a message until you enlarge it; press `n` for a smaller maze that fits, or `q` to quit.
 
 Walking into a wall does nothing. Walking back over your trail is just more steps; only `z` takes a step back.
 
