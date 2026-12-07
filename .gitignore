@@ -2,6 +2,10 @@
 __pycache__/
 *.py[cod]
 
+# Saved high scores (written by the game)
+high-scores.json
+high-scores.json.tmp
+
 # Virtual environment
 .venv/
 

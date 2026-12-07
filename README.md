@@ -1,6 +1,6 @@
 # Terminal Maze
 
-A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, and early levels add loops so there's more than one way through. You walk it one step at a time, against the clock, aiming to finish in as few steps as possible. Each level you clear brings a bigger maze with fewer loops, until the maze fills the terminal.
+A turn-based maze game for the terminal. Each maze is generated fresh with Wilson's algorithm, and early levels add loops so there's more than one way through. You walk it one step at a time, against the clock, aiming to finish in as few steps as possible. Each level is 5 mazes of the same size; solve all 5 and the next level brings a bigger maze with fewer loops, until the maze fills the terminal. Your fewest steps for each maze and each level are saved as high scores.
 
 ## Requirements
 
@@ -55,20 +55,20 @@ With fog of war on, you only see what you've had a line of sight to: from each c
 | `v` | Switch walls between thin lines and solid blocks (lines at start; ignored if the maze is too wide for blocks) |
 | `p` | Turn loops on or off (on at start; takes effect from the next maze) |
 | `r` | Restart the same maze |
-| `n` | New maze at the same level, sized to the window as it is now |
-| `1` | Go back to level 1 with a new maze |
-| `c` | Cheat: skip to the next level without reaching the exit |
+| `n` | New maze in the same slot (same level, maze number and size) |
+| `1` | Go back to maze 1 of level 1 |
+| `c` | Cheat: skip to maze 1 of the next level without reaching the exit |
 | `q` | Quit |
 
-You can resize the window at any time: the maze recentres and keeps your progress, but its size only changes with the next maze. If the window gets too small for the current maze, the game pauses with a message until you enlarge it; press `n` for a smaller maze that fits, or `q` to quit.
+You can resize the window at any time: the maze recentres and keeps your progress, and every maze in the level stays the same size. The size is set from the window when a level starts. If the window gets too small for the current maze, the game pauses with a message until you enlarge it; press `n` for a smaller maze that fits (the rest of the level uses that size, and the level total no longer counts as a record), or `q` to quit.
 
 Walking into a wall does nothing. Walking back over your trail is just more steps; only `z` takes a step back.
 
-When you reach the exit, the maze is finished: press `q` to quit or any other key for the next level. No other keys work on the win screen, and keys pressed in the first half-second are ignored, so holding a movement key won't skip past it.
+When you reach the exit, the maze is finished: press `q` to quit or any other key for the next maze (or, after maze 5, the next level). No other keys work on the win screen, and keys pressed in the first half-second are ignored, so holding a movement key won't skip past it.
 
 ### Levels
 
-Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. Block walls are wider, so with them on, new mazes are capped narrower. Normally the way to the next level is to reach the exit, but `c` skips a level and `1` sends you back to level 1. `n` always gives you a fresh maze at the same level.
+Each level has 5 mazes, numbered 1 to 5 on the status line. They're all the same size, but each one is freshly generated. Solve all 5 to go up a level. Level 1 is an 8×5-cell maze. Each level adds 4 columns and 2 rows, until the maze fills the terminal; from then on the size stays the same. Block walls are wider, so with them on, a new level's mazes are capped narrower. `c` skips to the next level, `1` sends you back to level 1, and `n` gives you a fresh maze in the same slot.
 
 ### Loops
 
@@ -76,14 +76,24 @@ With loops on, some dead ends are opened up so the maze has more than one route.
 
 ### Scoring
 
-The status line shows your level and these numbers for the current maze:
+The status line shows your level, which of its 5 mazes you're on, and these numbers for the current maze:
 
 - **Steps:** every step you've taken, including backtracking. Undone steps don't count. This is your score.
 - **Optimal:** the fewest steps needed to reach the exit.
 - **Undos:** how many steps you've taken back with `z`.
 - **Time:** how long you've been on this maze. Restarting with `r` doesn't reset it; a new maze does. It stops when you reach the exit.
 
-When you finish, you'll see something like `Level 3 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.
+When you finish, you'll see something like `Level 3 maze 2/5 solved: 84 steps (optimal 72), 2 undos, time 1:05!`, and the shortest route from the start is drawn in yellow over your trail so you can see where you went the long way. If your steps match optimal, you solved it perfectly.
+
+### High scores
+
+The line under the score shows the high scores for where you are:
+
+- **Maze best:** the fewest steps you've ever taken on this maze number at this level.
+- **Level so far:** your steps on the mazes you've solved in this level.
+- **Level best:** your fewest total steps for all 5 mazes of this level.
+
+A new best is announced on the win screen, and after maze 5 you see the level total against your best. Bests are kept per level and maze size, since a smaller window makes smaller mazes. A maze where you used `o` or `h` doesn't count as a record, and neither does that level's total; nor does a level total after `n` shrank the maze partway through. Scores are saved in `high-scores.json` next to `maze.py`; delete it to start over.
 
 ### What's on screen
 

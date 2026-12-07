@@ -6,10 +6,13 @@
 """Terminal maze game: Wilson's-algorithm mazes, block-character rendering, turn-based."""
 
 import argparse
+import json
+import os
 import random
 import sys
 import time
 from collections import Counter, deque
+from pathlib import Path
 
 from blessed import Terminal
 
@@ -25,6 +28,8 @@ FOG_RADIUS = 2         # fog: cells within this many straight steps (a diamond,
 CELL_W = 2           # screen width of cell columns (odd tx); wall columns are 1
 WIN_PAUSE = 0.5        # seconds after a win when keys are ignored, so key-repeat
                         # doesn't skip the win screen
+MAZES_PER_LEVEL = 5    # mazes to solve, all the same size, before the level goes up
+SCORES_FILE = Path(__file__).with_name("high-scores.json")  # best steps, kept between games
 
 
 # ---------------------------------------------------------------- generation
@@ -162,11 +167,83 @@ def passage_tile(a, b):
     return a[0] + b[0] + 1, a[1] + b[1] + 1
 
 
+# ---------------------------------------------------------------- high scores
+
+class HighScores:
+    """Fewest steps per maze number and per level total, saved as JSON.
+
+    Records are keyed by level and maze size ("3:16x9"), since a level's size
+    depends on the window it was played in. Each key holds "mazes" (maze number,
+    as a string, to fewest steps) and "total" (fewest steps for all the level's
+    mazes). A missing or unreadable file starts empty; a failed save is ignored,
+    so the game never stops over its scores file.
+    """
+
+    def __init__(self, path):
+        self.path = Path(path) if path else None
+        self.data = {}
+        if self.path and self.path.exists():
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and isinstance(data.get("levels"), dict):
+                    self.data = data["levels"]
+            except (OSError, ValueError):
+                pass
+
+    @staticmethod
+    def key(level, size):
+        return f"{level}:{size[0]}x{size[1]}"
+
+    def _entry(self, level, size):
+        entry = self.data.get(self.key(level, size))
+        return entry if isinstance(entry, dict) else {}
+
+    def maze_best(self, level, size, maze_no):
+        best = self._entry(level, size).get("mazes", {}).get(str(maze_no))
+        return best if isinstance(best, int) else None
+
+    def level_best(self, level, size):
+        best = self._entry(level, size).get("total")
+        return best if isinstance(best, int) else None
+
+    def record_maze(self, level, size, maze_no, steps):
+        """Store steps if they beat the best for this maze number; True if they did."""
+        best = self.maze_best(level, size, maze_no)
+        if best is not None and steps >= best:
+            return False
+        entry = self.data.setdefault(self.key(level, size), {})
+        entry.setdefault("mazes", {})[str(maze_no)] = steps
+        self.save()
+        return True
+
+    def record_level(self, level, size, total):
+        """Store a level total if it beats the best; True if it did."""
+        best = self.level_best(level, size)
+        if best is not None and total >= best:
+            return False
+        self.data.setdefault(self.key(level, size), {})["total"] = total
+        self.save()
+        return True
+
+    def save(self):
+        if not self.path:
+            return
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "levels": self.data}, f, indent=2, sort_keys=True)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
 class Game:
-    def __init__(self, term, rng, level=1):
+    def __init__(self, term, rng, level=1, scores_path=SCORES_FILE):
         self.term = term
         self.rng = rng
         self.level = level
+        self.scores = HighScores(scores_path)
         self.show_trail = True
         self.show_optimal = False
         self.show_line_walls = True
@@ -176,7 +253,7 @@ class Game:
         # the maze didn't fit (the too-small message is showing instead).
         self.screen_size = None
         self.paused = False
-        self.new_maze()
+        self.start_level()
 
     def loop_fraction(self):
         """Share of dead ends opened into loops at the current level."""
@@ -205,9 +282,33 @@ class Game:
         return (min(max_cw, LEVEL1_SIZE[0] + LEVEL_GROWTH[0] * grow),
                 min(max_ch, LEVEL1_SIZE[1] + LEVEL_GROWTH[1] * grow))
 
+    def start_level(self):
+        """Start maze 1 of the current level, fixing the size for all its mazes.
+
+        Level state lives here: the maze number, the size every maze in the level
+        uses (taken from the window now), the steps of each maze solved so far,
+        and whether the level total can still count as a record.
+        """
+        self.maze_no = 1
+        self.level_size = self.maze_size()
+        self.level_steps = []
+        self.level_counts = True
+        self.new_maze()
+
+    def resize_level(self):
+        """Refit the level's size to the window (n while paused), from the next maze on.
+
+        Mazes in a level should all be the same size, so the level total stops
+        counting as a record once a solved maze had the old size.
+        """
+        self.level_size = self.maze_size()
+        if self.level_steps:
+            self.level_counts = False
+        self.new_maze()
+
     def new_maze(self):
-        """Generate a fresh maze for the current level."""
-        self.cw, self.ch = self.maze_size()
+        """Generate a fresh maze for the current level and maze number."""
+        self.cw, self.ch = self.level_size
         self.tiles = generate_wilson(self.cw, self.ch, self.rng)
         self.has_loops = self.loops
         if self.loops:
@@ -232,12 +333,35 @@ class Game:
         return f"{h}:{m:02}:{s:02}" if h else f"{m}:{s:02}"
 
     def next_level(self):
-        """Go up one level with a new, larger maze (only after a win)."""
+        """After a win: the next maze in the level, or the next level after the last."""
         if not self.won:
             return
-        self.level += 1
-        self.new_maze()
+        if self.maze_no < MAZES_PER_LEVEL:
+            self.maze_no += 1
+            self.new_maze()
+        else:
+            self.level += 1
+            self.start_level()
         self.draw_all()
+
+    def record_win(self):
+        """Score a first win: maze best, and the level total after the last maze.
+
+        Wins that used help (the route from o or h) are not records, and make the
+        level total not count either. Sets win_notes for the win screen.
+        """
+        size = (self.cw, self.ch)
+        self.level_steps.append(self.steps)
+        self.new_maze_best = False
+        self.new_level_best = False
+        if self.assisted:
+            self.level_counts = False
+        else:
+            self.new_maze_best = self.scores.record_maze(
+                self.level, size, self.maze_no, self.steps)
+        if self.maze_no == MAZES_PER_LEVEL and self.level_counts:
+            self.new_level_best = self.scores.record_level(
+                self.level, size, sum(self.level_steps))
 
     def reset_player(self):
         self.player = self.start
@@ -255,6 +379,10 @@ class Game:
         # Fog of war: tiles the player has had a line of sight to. Only grows
         # during a run (undo doesn't hide anything again).
         self.seen = set()
+        # Help used this run (the route from o or h): the win won't count as a record.
+        self.assisted = self.show_optimal
+        self.new_maze_best = False   # set by record_win, for the win screen
+        self.new_level_best = False
         self.reveal(self.start)
         self.update_optimal()
 
@@ -435,16 +563,21 @@ class Game:
     def draw_status(self):
         t = self.term
         y = self.oy + len(self.tiles)
+        where = f"Level {self.level} maze {self.maze_no}/{MAZES_PER_LEVEL}"
         if self.won:
-            info = t.bold_bright_green(f"Level {self.level} solved: {self.steps} steps "
+            info = t.bold_bright_green(f"{where} solved: {self.steps} steps "
                                        f"(optimal {self.optimal}), {self.undos} undos, "
                                        f"time {self.time_str()}!")
         else:
-            info = f"Level: {self.level}   Steps: {t.bold(str(self.steps))}   " \
+            info = f"{where}   Steps: {t.bold(str(self.steps))}   " \
                    f"Optimal: {self.optimal}   Undos: {self.undos}   " \
                    f"Time: {self.time_str()}"
+        scores = self.scores_line()
         if self.won:
-            keys1 = "Press any key for the next level"
+            if self.maze_no < MAZES_PER_LEVEL:
+                keys1 = "Press any key for the next maze"
+            else:
+                keys1 = f"Press any key for level {self.level + 1}"
             keys2 = "[q] quit"
         else:
             keys1 = ("[arrows/WASD]  [z] undo  [b] trail  [o] optimal  [v] walls  [h] hint"
@@ -456,11 +589,43 @@ class Game:
         out = []
         for row in range(STATUS_ROWS):
             out.append(t.move_xy(0, y + row) + t.clear_eol)
-        for text, row in ((info, 1), (keys1, 3), (keys2, 4)):
+        for text, row in ((info, 1), (scores, 2), (keys1, 3), (keys2, 4)):
             x = max(0, (t.width - t.length(text)) // 2)
             out.append(t.move_xy(x, y + row) + text)
         print("".join(out), end="", flush=True)
         self.shown_time = self.time_str()
+
+    def scores_line(self):
+        """Status row 2: this maze's best and the level total, or the win's news."""
+        t = self.term
+        size = (self.cw, self.ch)
+        maze_best = self.scores.maze_best(self.level, size, self.maze_no)
+        level_best = self.scores.level_best(self.level, size)
+        so_far = sum(self.level_steps)
+        last = self.maze_no == MAZES_PER_LEVEL
+        if not self.won:
+            parts = [f"Maze best: {maze_best if maze_best is not None else '-'}",
+                     f"Level so far: {so_far}",
+                     f"Level best: {level_best if level_best is not None else '-'}"]
+            text = "   ".join(parts)
+            if self.assisted:
+                text += "  (help: no record)"
+            return text
+        if self.assisted:
+            maze = "Help used, so no maze record"
+        elif self.new_maze_best:
+            maze = t.bold_bright_yellow("New maze best!")
+        else:
+            maze = f"Maze best: {maze_best}"
+        if not last:
+            return f"{maze}   Level so far: {so_far}"
+        if not self.level_counts:
+            level = f"Level total {so_far} (help or resize: no record)"
+        elif self.new_level_best:
+            level = t.bold_bright_yellow(f"Level total {so_far}: new level best!")
+        else:
+            level = f"Level total {so_far} (best {level_best})"
+        return f"{maze}   {level}"
 
     # -- logic
 
@@ -498,6 +663,7 @@ class Game:
                    | self.reveal(new))
         if self.won and self.solved_at is None:
             self.solved_at = time.monotonic()
+            self.record_win()
         if self.won and self.fog:
             self.draw_all()  # the fog lifts: show the whole maze
             return
@@ -521,6 +687,8 @@ class Game:
     def toggle_optimal(self):
         """Show or hide the shortest route from the player to the exit."""
         self.show_optimal = not self.show_optimal
+        if self.show_optimal:
+            self.assisted = True
         for tx, ty in self.update_optimal():
             self.draw_tile(tx, ty)
         self.draw_status()
@@ -551,7 +719,7 @@ class Game:
                 if name == "q":
                     return
                 if name == "n" and not self.won and self.can_fit_new_maze():
-                    self.new_maze()
+                    self.resize_level()
                     self.draw_all()
                 continue
             if not key:
@@ -570,7 +738,7 @@ class Game:
                 if time.monotonic() - self.solved_at >= WIN_PAUSE:
                     self.next_level()
             elif name == "n":
-                self.new_maze()  # same level, different maze
+                self.new_maze()  # same level and maze number, different maze
                 self.draw_all()
             elif name == "r":
                 self.restart()
@@ -588,15 +756,16 @@ class Game:
                 self.toggle_wall_style()
             elif name == "h":
                 self.hint_until = time.monotonic() + 1.0
+                self.assisted = True
                 for tx, ty in self.update_optimal():
                     self.draw_tile(tx, ty)
             elif name == "1":
                 self.level = 1
-                self.new_maze()
+                self.start_level()
                 self.draw_all()
             elif name == "c":
                 self.level += 1
-                self.new_maze()
+                self.start_level()
                 self.draw_all()
             elif name in KEYMAP:
                 self.try_move(*KEYMAP[name])
